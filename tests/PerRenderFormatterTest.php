@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Kaly\Tpl\Tests;
 
+use Brick\DateTime\LocalDate;
+use Brick\DateTime\LocalDateTime;
+use Brick\DateTime\LocalTime;
 use Kaly\Tpl\ValueFormatter;
 use Kaly\Tpl\ViewEngine;
 use Kaly\Tpl\ViewException;
@@ -95,6 +98,22 @@ final class PerRenderFormatterTest extends TestCase
         $this->assertSame(['outer:red:date', 'nested:engine:date', 'after:red:date'], explode('|', $html));
     }
 
+    public function testACustomFormatterReceivesCivilValues(): void
+    {
+        $engine = new ViewEngine($this->views([
+            'civil.phtml' => '<?= $v->date($date) ?>|<?= $v->time($time) ?>|<?= $v->datetime($dateTime) ?>',
+        ]));
+        $engine->formatter(new TagFormatter('custom'));
+
+        $html = (string) $engine->render('civil', [
+            'date' => LocalDate::of(2026, 11, 28),
+            'time' => LocalTime::of(14, 30),
+            'dateTime' => LocalDateTime::of(2026, 11, 28, 14, 30),
+        ]);
+
+        $this->assertSame('custom:date|custom:time|custom:datetime', $html);
+    }
+
     public function testAFailedRenderLeavesTheEngineFormatterUnchanged(): void
     {
         $engine = new ViewEngine($this->views([
@@ -121,17 +140,17 @@ final class TagFormatter implements ValueFormatter
         private readonly string $tag,
     ) {}
 
-    public function date(\DateTimeInterface|string|null $value, string $style = 'medium'): string
+    public function date(\DateTimeInterface|LocalDate|string|null $value, string $style = 'medium'): string
     {
         return $this->tag . ':date';
     }
 
-    public function time(\DateTimeInterface|string|null $value, string $style = 'short'): string
+    public function time(\DateTimeInterface|LocalTime|string|null $value, string $style = 'short'): string
     {
         return $this->tag . ':time';
     }
 
-    public function datetime(\DateTimeInterface|string|null $value, string $style = 'medium'): string
+    public function datetime(\DateTimeInterface|LocalDateTime|string|null $value, string $style = 'medium'): string
     {
         return $this->tag . ':datetime';
     }

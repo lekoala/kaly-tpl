@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Kaly\Tpl;
 
+use Brick\DateTime\LocalDate;
+use Brick\DateTime\LocalDateTime;
+use Brick\DateTime\LocalTime;
+
 /**
  * Small template-facing API exposed as the reserved `$v` variable.
  *
@@ -32,11 +36,11 @@ interface HtmlView
 
     public function raw(Html $html): Html;
 
-    public function date(\DateTimeInterface|string|null $value, string $style = 'medium'): Html;
+    public function date(\DateTimeInterface|LocalDate|string|null $value, string $style = 'medium'): Html;
 
-    public function time(\DateTimeInterface|string|null $value, string $style = 'short'): Html;
+    public function time(\DateTimeInterface|LocalTime|string|null $value, string $style = 'short'): Html;
 
-    public function datetime(\DateTimeInterface|string|null $value, string $style = 'medium'): Html;
+    public function datetime(\DateTimeInterface|LocalDateTime|string|null $value, string $style = 'medium'): Html;
 
     public function money(int|float|string|null $amount, ?string $currency = null): Html;
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- **Optional civil date and time formatting.** `$v->date()`, `$v->time()` and `$v->datetime()` accept
+  `Brick\DateTime\LocalDate`, `LocalTime` and `LocalDateTime` when [`brick/date-time`](https://github.com/brick/date-time)
+  is installed. Civil values are displayed as written: the configured timezone is never applied to them. Native
+  `DateTimeInterface` values and strings keep their existing timezone behavior.
+
+### Changed
+
+- **Breaking for custom implementations:** `ValueFormatter` and `HtmlView` widen the `date()`, `time()` and `datetime()`
+  parameter unions to accept the optional Brick types. Implementations must widen the same signatures, or use `mixed`
+  when they do not install Brick.
+- Mago `^1.61`; CI also runs PHP 8.6.
+
+### Docs
+
+- New "Civil dates and times" section in `docs/formatting.md`.
+
 ## 0.4.0
 
 ### Added

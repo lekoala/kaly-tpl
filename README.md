@@ -25,6 +25,9 @@ views**. It is not a sandbox and must not be used to execute user-authored templ
 composer require lekoala/kaly-tpl
 ```
 
+Kaly Tpl has no runtime dependency. Install the optional [`brick/date-time`](https://github.com/brick/date-time)
+package when templates format civil `LocalDate`, `LocalTime` or `LocalDateTime` values.
+
 ## Quick start
 
 ```php

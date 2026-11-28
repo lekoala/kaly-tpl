@@ -30,8 +30,9 @@ exact rendering matters.
 Durations are always deterministic and locale-neutral, regardless of `ext-intl`: `duration()` renders a clock-style
 `m:ss` or `h:mm:ss` (hours can exceed 24) by default, and a spelled-out `1 h 2 min 3 s` form with the `long` style. It
 accepts a number of seconds or a `DateInterval` that resolves to a fixed duration; intervals carrying years or months
-without a `days` total are calendar-relative and throw. For richer temporal types (civil time-of-day, calendar
-intervals), inject an application-level formatter as a global instead of widening `time()` to `mixed`.
+without a `days` total are calendar-relative and throw. For richer temporal types that Kaly Tpl does not model
+(calendar intervals, zoned date-times), inject an application-level formatter as a global instead of widening
+`time()` to `mixed`.
 Seconds are rounded to the nearest integer; the rounded absolute value must be below `(float) PHP_INT_MAX`.
 Larger values throw, including `PHP_INT_MAX` itself, which rounds up when converted to a float on 64-bit platforms.
 
@@ -78,6 +79,34 @@ foreach (['fr', 'nl'] as $locale) {
 
 Keep the formatter instances around (a map by locale, or a small cache): `DefaultValueFormatter` reuses its ICU
 formatters across calls, an advantage a fresh instance per render would lose.
+
+## Civil dates and times
+
+Civil temporal values have no timezone: `2026-11-28` is a date, not an instant. The optional
+[`brick/date-time`](https://github.com/brick/date-time) package is only needed when templates format these values:
+
+```bash
+composer require brick/date-time
+```
+
+```php
+use Brick\DateTime\LocalDate;
+use Brick\DateTime\LocalDateTime;
+use Brick\DateTime\LocalTime;
+
+$v->date(LocalDate::of(2026, 11, 28));
+$v->time(LocalTime::of(14, 30));
+$v->datetime(LocalDateTime::of(2026, 11, 28, 14, 30));
+```
+
+`LocalDate` maps to `date()`, `LocalTime` to `time()` and `LocalDateTime` to `datetime()`. The configured timezone is
+never applied to these values: the date or wall time is displayed as written, including a civil day skipped by a
+timezone transition. `DateTimeInterface` values keep their current behavior and are converted to the configured
+timezone.
+
+The default formatter converts a civil value to a native UTC date only for ICU. Custom `ValueFormatter` implementations
+must widen the three signatures to accept the same unions. Without Brick installed, `mixed` is a valid wider parameter
+type for an implementation that does not handle civil values.
 
 ## Custom strategies
 

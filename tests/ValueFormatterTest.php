@@ -4,12 +4,67 @@ declare(strict_types=1);
 
 namespace Kaly\Tpl\Tests;
 
+use Brick\DateTime\LocalDate;
+use Brick\DateTime\LocalDateTime;
+use Brick\DateTime\LocalTime;
 use Kaly\Tpl\DefaultValueFormatter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ValueFormatterTest extends TestCase
 {
+    public function testCivilValuesIgnoreTheConfiguredTimezone(): void
+    {
+        $date = LocalDate::of(2026, 11, 28);
+        $time = LocalTime::of(23, 30);
+        $dateTime = LocalDateTime::of(2026, 11, 28, 14, 30);
+
+        $dates = [];
+        $times = [];
+        $dateTimes = [];
+        foreach (['Europe/Brussels', 'Pacific/Auckland', 'America/New_York'] as $timezone) {
+            $formatter = new DefaultValueFormatter('en_GB', timezone: new \DateTimeZone($timezone));
+            $dates[] = $formatter->date($date, 'long');
+            $times[] = $formatter->time($time);
+            $dateTimes[] = $formatter->datetime($dateTime);
+        }
+
+        $this->assertCount(1, array_unique($dates));
+        $this->assertStringContainsString('28', $dates[0]);
+        $this->assertStringContainsString('2026', $dates[0]);
+
+        $this->assertCount(1, array_unique($times));
+        $this->assertSame('23:30', $times[0]);
+
+        $this->assertCount(1, array_unique($dateTimes));
+        $this->assertStringContainsString('2026', $dateTimes[0]);
+        $this->assertStringContainsString('14:30', $dateTimes[0]);
+    }
+
+    public function testCivilDatesKeepSkippedCalendarDays(): void
+    {
+        // Samoa skipped 2011-12-30 locally; a civil date is still that date.
+        $date = LocalDate::of(2011, 12, 30);
+        $apia = new DefaultValueFormatter('en_GB', timezone: new \DateTimeZone('Pacific/Apia'));
+        $utc = new DefaultValueFormatter('en_GB', timezone: new \DateTimeZone('UTC'));
+
+        $this->assertSame($utc->date($date, 'long'), $apia->date($date, 'long'));
+        $this->assertStringContainsString('2011', $apia->date($date, 'long'));
+    }
+
+    public function testCivilDatesUseTheLocaleMonthNames(): void
+    {
+        if (!class_exists(\IntlDateFormatter::class)) {
+            $this->markTestSkipped('ext-intl is required for locale month names.');
+        }
+
+        $date = LocalDate::of(2026, 11, 28);
+
+        $this->assertStringContainsString('novembre', (new DefaultValueFormatter('fr_BE'))->date($date, 'long'));
+        $this->assertStringContainsString('november', (new DefaultValueFormatter('nl_BE'))->date($date, 'long'));
+        $this->assertStringContainsString('November', (new DefaultValueFormatter('en_GB'))->date($date, 'long'));
+    }
+
     public function testNullAndEmptyValuesRenderAsEmptyStrings(): void
     {
         $formatter = new DefaultValueFormatter();
@@ -315,6 +370,9 @@ final class ValueFormatterTest extends TestCase
             . '$f->time("2026-01-01T23:30:00+00:00"), '
             . '$f->datetime("2026-01-01T23:30:00+00:00"), '
             . '$f->datetime(new \DateTimeImmutable("2026-01-01T23:30:00+00:00")), '
+            . '$f->date(\Brick\DateTime\LocalDate::of(2026, 11, 28)), '
+            . '$f->time(\Brick\DateTime\LocalTime::of(14, 30)), '
+            . '$f->datetime(\Brick\DateTime\LocalDateTime::of(2026, 11, 28, 14, 30)), '
             . '$f->money(1234.5), $f->money(1234, "JPY"), $f->number(1234.5, 2), $f->percent(0.425, 1)'
             . '], JSON_THROW_ON_ERROR);';
 
@@ -330,6 +388,9 @@ final class ValueFormatterTest extends TestCase
                 '00:30',
                 '2026-01-02 00:30',
                 '2026-01-02 00:30',
+                '2026-11-28',
+                '14:30',
+                '2026-11-28 14:30',
                 '1,234.50 EUR',
                 '1,234.00 JPY',
                 '1,234.50',
