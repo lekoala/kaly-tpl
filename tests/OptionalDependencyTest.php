@@ -19,12 +19,13 @@ final class OptionalDependencyTest extends TestCase
             'if (!is_file('
             . $autoload
             . ')) { echo "NO_AUTOLOAD"; return; } '
-            . 'require '
+            . '$loader = require '
             . $autoload
             . '; '
-            . 'foreach (spl_autoload_functions() as $loader) { '
-            . 'if (is_array($loader) && $loader[0] instanceof \Composer\Autoload\ClassLoader) { '
-            . '$loader[0]->setPsr4("Brick\\\\DateTime\\\\", []); } } '
+            . 'spl_autoload_unregister([$loader, "loadClass"]); '
+            . 'spl_autoload_register(static function (string $class) use ($loader): void { '
+            . 'if (str_starts_with($class, "Brick\\\\DateTime\\\\")) { return; } '
+            . '$loader->loadClass($class); }); '
             . 'if (class_exists("Brick\\\\DateTime\\\\LocalDate")) { echo "HAS_BRICK"; return; } '
             . '$f = new \Kaly\Tpl\DefaultValueFormatter(); '
             . 'echo $f->date("2026-11-28"), "|", $f->time("14:30"), "|", $f->datetime("2026-11-28T14:30");';
