@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+### Fixed
+
+- The optional-dependency test detects a missing `brick/date-time` when Composer uses an optimized classmap.
+  No runtime change.
+
 ## 0.5.0
 
 ### Added
