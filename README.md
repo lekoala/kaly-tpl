@@ -110,7 +110,7 @@ composer fmt
 composer demo
 ```
 
-CI tests PHP 8.3, 8.4 and 8.5. Tagged releases automatically create a GitHub release.
+CI tests PHP 8.3, 8.4, 8.5 and 8.6. Tagged releases automatically create a GitHub release.
 
 ## License
 
