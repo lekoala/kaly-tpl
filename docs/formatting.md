@@ -82,31 +82,51 @@ formatters across calls, an advantage a fresh instance per render would lose.
 
 ## Civil dates and times
 
-Civil temporal values have no timezone: `2026-11-28` is a date, not an instant. The optional
-[`brick/date-time`](https://github.com/brick/date-time) package is only needed when templates format these values:
-
-```bash
-composer require brick/date-time
-```
+Civil temporal values have no timezone: `2026-11-28` is a date, not an instant. Kaly Tpl recognizes the contracts from
+[`lekoala/kaly-contracts`](https://github.com/lekoala/kaly-contracts):
 
 ```php
-use Brick\DateTime\LocalDate;
-use Brick\DateTime\LocalDateTime;
-use Brick\DateTime\LocalTime;
-
-$v->date(LocalDate::of(2026, 11, 28));
-$v->time(LocalTime::of(14, 30));
-$v->datetime(LocalDateTime::of(2026, 11, 28, 14, 30));
+use Kaly\Time\CivilDateInterface;
+use Kaly\Time\CivilDateTimeInterface;
+use Kaly\Time\CivilTimeOfDayInterface;
 ```
 
-`LocalDate` maps to `date()`, `LocalTime` to `time()` and `LocalDateTime` to `datetime()`. The configured timezone is
-never applied to these values: the date or wall time is displayed as written, including a civil day skipped by a
-timezone transition. `DateTimeInterface` values keep their current behavior and are converted to the configured
+Any implementation works: an application value object, an adapter around Brick or Carbon, or your own class. The
+formatter dispatches on the interface, never on a library type.
+
+```php
+$v->date($date);       // CivilDateInterface
+$v->time($time);       // CivilTimeOfDayInterface
+$v->datetime($moment); // CivilDateTimeInterface
+```
+
+The canonical representation is validated: `YYYY-MM-DD`, `HH:MM:SS[.f{1,9}]` and `YYYY-MM-DDTHH:MM:SS[.f{1,9}]`. A
+value that returns anything else raises a `ViewUsageException` instead of rendering an ambiguous date. The configured
+timezone is never applied to these values: the date or wall time is displayed as written, including a civil day skipped
+by a timezone transition. `DateTimeInterface` values keep their current behavior and are converted to the configured
 timezone.
 
-The default formatter converts a civil value to a native UTC date only for ICU. Custom `ValueFormatter` implementations
-must widen the three signatures to accept the same unions. Without Brick installed, `mixed` is a valid wider parameter
-type for an implementation that does not handle civil values.
+A civil time carries no zone, so its `long` and `full` styles render like `medium` instead of appending a timezone. The
+default formatter converts a civil value to a native UTC date only for ICU. Custom `ValueFormatter` implementations
+declare the same three unions.
+
+## Money
+
+`money()` accepts a native number, a numeric string, or a `Kaly\Money\MoneyInterface` value:
+
+```php
+$v->money($invoice->total); // MoneyInterface
+$v->money(1234.5, 'EUR');
+```
+
+The value's currency is authoritative. An explicit currency may repeat it (`'eur'` matches `'EUR'`) but never contradict
+it: a mismatch raises a `ViewUsageException`, and no conversion is ever performed. The amount must be the contract's
+canonical decimal: `12.990`, `-0`, `+12` and `1e3` are rejected.
+
+With ext-intl, the display is exact up to 15 significant digits; above that the ICU path would format a float, so the
+call is rejected rather than displaying a rounded amount. Rounding a finer amount to the currency's scale is
+intentional and follows ICU. Without ext-intl, a `MoneyInterface` renders its canonical amount and code unchanged
+(`12.99 EUR`) with no float conversion; native numbers keep their historical two-decimal fallback.
 
 ## Custom strategies
 

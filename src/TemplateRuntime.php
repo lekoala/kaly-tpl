@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Kaly\Tpl;
 
-use Brick\DateTime\LocalDate;
-use Brick\DateTime\LocalDateTime;
-use Brick\DateTime\LocalTime;
+use Kaly\Money\MoneyInterface;
+use Kaly\Time\CivilDateInterface;
+use Kaly\Time\CivilDateTimeInterface;
+use Kaly\Time\CivilTimeOfDayInterface;
 
 /**
  * Concrete `$v` runtime available inside templates.
@@ -69,22 +70,24 @@ final class TemplateRuntime implements HtmlView
         return $html;
     }
 
-    public function date(\DateTimeInterface|LocalDate|string|null $value, string $style = 'medium'): Html
+    public function date(\DateTimeInterface|CivilDateInterface|string|null $value, string $style = 'medium'): Html
     {
         return new Html($this->e($this->formatter->date($value, $style)));
     }
 
-    public function time(\DateTimeInterface|LocalTime|string|null $value, string $style = 'short'): Html
+    public function time(\DateTimeInterface|CivilTimeOfDayInterface|string|null $value, string $style = 'short'): Html
     {
         return new Html($this->e($this->formatter->time($value, $style)));
     }
 
-    public function datetime(\DateTimeInterface|LocalDateTime|string|null $value, string $style = 'medium'): Html
-    {
+    public function datetime(
+        \DateTimeInterface|CivilDateTimeInterface|string|null $value,
+        string $style = 'medium',
+    ): Html {
         return new Html($this->e($this->formatter->datetime($value, $style)));
     }
 
-    public function money(int|float|string|null $amount, ?string $currency = null): Html
+    public function money(MoneyInterface|int|float|string|null $amount, ?string $currency = null): Html
     {
         return new Html($this->e($this->formatter->money($amount, $currency)));
     }

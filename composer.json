@@ -10,14 +10,13 @@
     ],
     "description": "Lightweight native PHP template renderer with explicit escaping, isolated includes and native IDE-friendly view helpers.",
     "require": {
-        "php": "^8.3"
+        "php": "^8.3",
+        "lekoala/kaly-contracts": "^1.2"
     },
     "suggest": {
-        "brick/date-time": "Format civil dates, times and date-times in templates (^0.10).",
         "ext-intl": "Locale-aware date, number, money and percent formatting (neutral fallbacks otherwise)."
     },
     "require-dev": {
-        "brick/date-time": "^0.10",
         "carthage-software/mago": "^1.61",
         "phpstan/phpstan": "^2.3",
         "phpunit/phpunit": "^12"

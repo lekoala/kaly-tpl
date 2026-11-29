@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+
+- **Monetary values through `Kaly\Money\MoneyInterface`.** `$v->money()` accepts an object exposing the contract's
+  canonical amount and uppercase currency code. The value's currency is authoritative; an explicit currency may repeat
+  it but never contradict it, and no conversion is performed. Malformed amounts and currencies raise a
+  `ViewUsageException`. With ext-intl the display is exact up to 15 significant digits and larger amounts are rejected
+  instead of being rounded by the float conversion; without ext-intl the canonical amount is rendered unchanged.
+
+### Changed
+
+- **Breaking for custom implementations:** `date()`, `time()`, `datetime()` and `money()` now take the
+  `Kaly\Time` and `Kaly\Money` interfaces instead of the Brick types. The civil signatures keep the same canonical
+  representations, so an application adapter implements `CivilDateInterface`, `CivilTimeOfDayInterface`,
+  `CivilDateTimeInterface` or `MoneyInterface`.
+- **Breaking:** the package now requires `lekoala/kaly-contracts ^1.2`. It is its first runtime dependency; Brick,
+  Carbon and Tokei remain possible implementations, not requirements.
+- Civil values are validated against their canonical representation before formatting. `long` and `full` civil times
+  no longer append a timezone.
+
+### Docs
+
+- "Civil dates and times" rewritten for the contracts; new "Money" section.
+
 ## 0.5.1
 
 ### Fixed

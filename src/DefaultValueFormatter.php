@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Kaly\Tpl;
 
-use Brick\DateTime\LocalDate;
-use Brick\DateTime\LocalDateTime;
-use Brick\DateTime\LocalTime;
+use Kaly\Money\MoneyInterface;
+use Kaly\Time\CivilDateInterface;
+use Kaly\Time\CivilDateTimeInterface;
+use Kaly\Time\CivilTimeOfDayInterface;
 
 /**
  * Default formatter using ext-intl when available, with deterministic neutral fallbacks.
@@ -15,6 +16,12 @@ final readonly class DefaultValueFormatter implements ValueFormatter
 {
     /** ICU locale identifier capacity (ULOC_FULLNAME_CAPACITY). */
     private const MAX_LOCALE_LENGTH = 157;
+
+    /**
+     * A double carries 15 significant decimal digits safely. Above that, ICU would
+     * display an amount rounded by the float conversion rather than the value given.
+     */
+    private const MAX_EXACT_DIGITS = 15;
 
     /**
      * ICU formatters are expensive to build, so they are reused across calls.
@@ -52,23 +59,29 @@ final readonly class DefaultValueFormatter implements ValueFormatter
         $this->temporal = new TemporalFormatter($locale, $timezone);
     }
 
-    public function date(\DateTimeInterface|LocalDate|string|null $value, string $style = 'medium'): string
+    public function date(\DateTimeInterface|CivilDateInterface|string|null $value, string $style = 'medium'): string
     {
         return $this->temporal->date($value, $style);
     }
 
-    public function time(\DateTimeInterface|LocalTime|string|null $value, string $style = 'short'): string
+    public function time(\DateTimeInterface|CivilTimeOfDayInterface|string|null $value, string $style = 'short'): string
     {
         return $this->temporal->time($value, $style);
     }
 
-    public function datetime(\DateTimeInterface|LocalDateTime|string|null $value, string $style = 'medium'): string
-    {
+    public function datetime(
+        \DateTimeInterface|CivilDateTimeInterface|string|null $value,
+        string $style = 'medium',
+    ): string {
         return $this->temporal->datetime($value, $style);
     }
 
-    public function money(int|float|string|null $amount, ?string $currency = null): string
+    public function money(MoneyInterface|int|float|string|null $amount, ?string $currency = null): string
     {
+        if ($amount instanceof MoneyInterface) {
+            return $this->moneyValue($amount, $currency);
+        }
+
         $currency ??= $this->currency;
         $this->assertCurrency($currency);
 
@@ -87,6 +100,74 @@ final readonly class DefaultValueFormatter implements ValueFormatter
         }
 
         return number_format($value, 2, '.', ',') . ' ' . $currency;
+    }
+
+    /**
+     * A money value owns its currency. It is rendered exactly when ext-intl is
+     * absent, and within the float range only when it is present.
+     */
+    private function moneyValue(MoneyInterface $money, ?string $currency): string
+    {
+        $code = $money->currency();
+        if (preg_match('/^[A-Z]{3}$/D', $code) !== 1) {
+            throw new ViewUsageException(sprintf(
+                'Invalid money currency "%s": expected three uppercase ASCII letters.',
+                $code,
+            ));
+        }
+
+        if ($currency !== null) {
+            $this->assertCurrency($currency);
+            if (strtoupper($currency) !== $code) {
+                throw new ViewUsageException(sprintf(
+                    'Currency "%s" does not match the money currency "%s".',
+                    $currency,
+                    $code,
+                ));
+            }
+        }
+
+        $amount = $money->amount();
+        if (!$this->isCanonicalAmount($amount)) {
+            throw new ViewUsageException(sprintf(
+                'Invalid money amount "%s": expected a canonical decimal in major units.',
+                $amount,
+            ));
+        }
+
+        if (!class_exists(\NumberFormatter::class)) {
+            return $amount . ' ' . $code;
+        }
+
+        if ($this->significantDigits($amount) > self::MAX_EXACT_DIGITS) {
+            throw new ViewUsageException(sprintf(
+                'Money amount "%s" exceeds the %d significant digits the formatter displays exactly.',
+                $amount,
+                self::MAX_EXACT_DIGITS,
+            ));
+        }
+
+        $formatter = $this->numberFormatter(\NumberFormatter::CURRENCY);
+        $result = $formatter->formatCurrency((float) $amount, $code);
+        if ($result === false) {
+            throw new ViewUsageException(sprintf('Unable to format the money amount "%s".', $amount));
+        }
+
+        return $result;
+    }
+
+    private function isCanonicalAmount(string $amount): bool
+    {
+        if ($amount === '-0') {
+            return false;
+        }
+
+        return preg_match('/^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$/D', $amount) === 1;
+    }
+
+    private function significantDigits(string $amount): int
+    {
+        return strlen(ltrim(str_replace(['-', '.'], '', $amount), '0'));
     }
 
     public function number(int|float|string|null $value, int $decimals = 0): string

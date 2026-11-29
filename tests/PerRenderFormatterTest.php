@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Kaly\Tpl\Tests;
 
-use Brick\DateTime\LocalDate;
-use Brick\DateTime\LocalDateTime;
-use Brick\DateTime\LocalTime;
+use Kaly\Money\MoneyInterface;
+use Kaly\Time\CivilDateInterface;
+use Kaly\Time\CivilDateTimeInterface;
+use Kaly\Time\CivilTimeOfDayInterface;
+use Kaly\Tpl\Tests\Fixtures\CivilDate;
+use Kaly\Tpl\Tests\Fixtures\CivilDateTime;
+use Kaly\Tpl\Tests\Fixtures\CivilTimeOfDay;
 use Kaly\Tpl\ValueFormatter;
 use Kaly\Tpl\ViewEngine;
 use Kaly\Tpl\ViewException;
@@ -106,9 +110,9 @@ final class PerRenderFormatterTest extends TestCase
         $engine->formatter(new TagFormatter('custom'));
 
         $html = (string) $engine->render('civil', [
-            'date' => LocalDate::of(2026, 11, 28),
-            'time' => LocalTime::of(14, 30),
-            'dateTime' => LocalDateTime::of(2026, 11, 28, 14, 30),
+            'date' => new CivilDate('2026-11-28'),
+            'time' => new CivilTimeOfDay('14:30:00'),
+            'dateTime' => new CivilDateTime('2026-11-28T14:30:00'),
         ]);
 
         $this->assertSame('custom:date|custom:time|custom:datetime', $html);
@@ -140,22 +144,24 @@ final class TagFormatter implements ValueFormatter
         private readonly string $tag,
     ) {}
 
-    public function date(\DateTimeInterface|LocalDate|string|null $value, string $style = 'medium'): string
+    public function date(\DateTimeInterface|CivilDateInterface|string|null $value, string $style = 'medium'): string
     {
         return $this->tag . ':date';
     }
 
-    public function time(\DateTimeInterface|LocalTime|string|null $value, string $style = 'short'): string
+    public function time(\DateTimeInterface|CivilTimeOfDayInterface|string|null $value, string $style = 'short'): string
     {
         return $this->tag . ':time';
     }
 
-    public function datetime(\DateTimeInterface|LocalDateTime|string|null $value, string $style = 'medium'): string
-    {
+    public function datetime(
+        \DateTimeInterface|CivilDateTimeInterface|string|null $value,
+        string $style = 'medium',
+    ): string {
         return $this->tag . ':datetime';
     }
 
-    public function money(int|float|string|null $amount, ?string $currency = null): string
+    public function money(MoneyInterface|int|float|string|null $amount, ?string $currency = null): string
     {
         return $this->tag . ':money';
     }

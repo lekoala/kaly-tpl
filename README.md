@@ -16,8 +16,9 @@ Kaly Tpl stays close to PHP while adding the small amount of structure usually m
 - native IDE completion without a template-language plugin, with optional development-time PHPDoc generation;
 - template include chains attached to render failures.
 
-There is no template language, parser, compiler or runtime dependency. Kaly Tpl is intended for **trusted application
-views**. It is not a sandbox and must not be used to execute user-authored templates.
+There is no template language, parser or compiler. Beyond Kaly's shared contracts, Kaly Tpl has no runtime dependency.
+It is intended for **trusted application views**. It is not a sandbox and must not be used to execute user-authored
+templates.
 
 ## Installation
 
@@ -25,8 +26,10 @@ views**. It is not a sandbox and must not be used to execute user-authored templ
 composer require lekoala/kaly-tpl
 ```
 
-Kaly Tpl has no runtime dependency. Install the optional [`brick/date-time`](https://github.com/brick/date-time)
-package when templates format civil `LocalDate`, `LocalTime` or `LocalDateTime` values.
+Kaly Tpl has no external runtime dependency beyond
+[`lekoala/kaly-contracts`](https://github.com/lekoala/kaly-contracts). Civil dates, times and monetary amounts are
+formatted through the `Kaly\Time` and `Kaly\Money` interfaces, so any implementation works: an application value object,
+a Brick or Carbon adapter, or your own class. See [formatting](docs/formatting.md).
 
 ## Quick start
 
