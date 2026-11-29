@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1
+
+### Fixed
+
+- Civil dates before 1582-10-15 are formatted in the proleptic Gregorian calendar. ICU
+  otherwise renders them through the historical Julian calendar, showing `1500-01-01` as
+  `23 December 1499` and `1582-10-04` as `24 September 1582`.
+
 ## 0.6.0
 
 ### Added

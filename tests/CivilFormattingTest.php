@@ -66,6 +66,20 @@ final class CivilFormattingTest extends TestCase
         $this->assertStringContainsString('November', (new DefaultValueFormatter('en_GB'))->date($date, 'long'));
     }
 
+    public function testCivilDatesUseTheProlepticGregorianCalendar(): void
+    {
+        if (!class_exists(\IntlDateFormatter::class)) {
+            $this->markTestSkipped('ext-intl is required for locale month names.');
+        }
+
+        $formatter = new DefaultValueFormatter('en_GB');
+
+        $this->assertSame('1 January 1500', $formatter->date(new CivilDate('1500-01-01'), 'long'));
+        $this->assertSame('4 October 1582', $formatter->date(new CivilDate('1582-10-04'), 'long'));
+        $this->assertSame('1 January 1', $formatter->date(new CivilDate('0001-01-01'), 'long'));
+        $this->assertSame('28 November 2026', $formatter->date(new CivilDate('2026-11-28'), 'long'));
+    }
+
     public function testCivilTimesNeverShowATimezoneInLongStyles(): void
     {
         if (!class_exists(\IntlDateFormatter::class)) {

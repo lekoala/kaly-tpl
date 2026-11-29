@@ -201,6 +201,15 @@ final readonly class TemporalFormatter
                 $this->intlStyle($timeStyle),
                 $timezone,
             );
+
+            $calendar = $formatter->getCalendarObject();
+            if ($calendar instanceof \IntlGregorianCalendar) {
+                // A civil date is proleptic Gregorian. ICU's default Gregorian
+                // calendar renders days before 1582-10-15 through the Julian one.
+                $calendar->setGregorianChange(-PHP_FLOAT_MAX);
+                $formatter->setCalendar($calendar);
+            }
+
             $this->dateFormatters[$key] = $formatter;
         }
 
