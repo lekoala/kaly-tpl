@@ -24,9 +24,26 @@ final class DocblockTypeInferrerTest extends TestCase
         $this->assertSame('callable(string...): string', $inferrer->infer(
             fn(string ...$parts): string => implode('', $parts),
         ));
-        $this->assertSame('callable(\\DateTimeImmutable|null): string|null', $inferrer->infer(
+        $this->assertSame('callable(\\DateTimeImmutable|null): (string|null)', $inferrer->infer(
             fn(?\DateTimeImmutable $date): ?string => $date?->format('Y-m-d'),
         ));
+    }
+
+    public function testByReferenceClosuresFallBackToBroadCallable(): void
+    {
+        $this->assertSame('callable', (new DocblockTypeInferrer())->infer(fn(string &$value): string => $value));
+    }
+
+    public function testSelfTypesInAnonymousClassesFallBackToBroadCallable(): void
+    {
+        $object = new class {
+            public function closure(): \Closure
+            {
+                return fn(self $value): self => $value;
+            }
+        };
+
+        $this->assertSame('callable', (new DocblockTypeInferrer())->infer($object->closure()));
     }
 
     public function testInvokableObjectsKeepTheirClassName(): void

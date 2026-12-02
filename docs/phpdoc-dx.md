@@ -45,6 +45,19 @@ them manually in the managed block when the shape matters:
 
 Those refinements are kept by later synchronization passes.
 
+Callable comparison is deliberately structural rather than a complete PHPDoc type engine. Identical signatures and
+compatible manual refinements are kept; incompatible observations are accumulated as parenthesized union members such as
+`(callable(string): string)|(callable(int): int)`. Parameters are compared by position with arity, optionality and
+variadic information; parameter names are not part of the supported subset. Callable syntax outside that subset is treated
+as incompatible instead of being guessed. A union of incompatible signatures is accurate but can make invocation analysis
+stricter because every possible signature has to be considered; refine it manually if the observations represent distinct
+usage paths rather than one overloaded contract.
+
+Closures with by-reference parameters, or `self`/`parent` types that cannot be resolved to a concrete class, fall back to
+the broad `callable` type because Mago and PHPStan do not faithfully preserve those forms in callable signatures. Compound
+return types are grouped as in `callable(): (string|null)`, and precise callable members are parenthesized when they are
+part of a union so both analyzers interpret the intended precedence.
+
 ## Existing manual docblocks
 
 Existing manual docblocks without `@kaly-template` are not rewritten. If such a docblock already declares

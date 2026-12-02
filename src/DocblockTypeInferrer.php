@@ -46,6 +46,12 @@ final class DocblockTypeInferrer
         $parameters = [];
 
         foreach ($reflection->getParameters() as $parameter) {
+            // Mago rejects reference markers in callable types and PHPStan drops them,
+            // so a by-reference closure falls back to the broad form.
+            if ($parameter->isPassedByReference()) {
+                return 'callable';
+            }
+
             $type = $this->typeToDocblock($parameter->getType(), $scope);
             if ($type === null) {
                 return 'callable';
@@ -65,7 +71,37 @@ final class DocblockTypeInferrer
             return 'callable';
         }
 
-        return sprintf('callable(%s): %s', implode(', ', $parameters), $returnType);
+        return sprintf('callable(%s): %s', implode(', ', $parameters), $this->groupCompoundType($returnType));
+    }
+
+    private function groupCompoundType(string $type): string
+    {
+        if ($this->splitTopLevel($type, '|') > 1 || $this->splitTopLevel($type, '&') > 1) {
+            return '(' . $type . ')';
+        }
+
+        return $type;
+    }
+
+    private function splitTopLevel(string $type, string $separator): int
+    {
+        $count = 1;
+        $depth = 0;
+
+        foreach (str_split($type) as $char) {
+            if ($char === $separator && $depth === 0) {
+                $count++;
+                continue;
+            }
+
+            $depth += match ($char) {
+                '<', '{', '(', '[' => 1,
+                '>', '}', ')', ']' => $depth > 0 ? -1 : 0,
+                default => 0,
+            };
+        }
+
+        return $count;
     }
 
     /** @param ?\ReflectionClass<object> $scope */
@@ -126,7 +162,11 @@ final class DocblockTypeInferrer
     {
         $lower = strtolower($name);
         if ($lower === 'self') {
-            return $scope?->getName();
+            if ($scope === null || $scope->isAnonymous()) {
+                return null;
+            }
+
+            return $scope->getName();
         }
         if ($lower === 'parent') {
             $parent = $scope?->getParentClass();

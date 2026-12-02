@@ -36,25 +36,15 @@ final class DocblockTypeMerger
 
     public function merge(?string $existing, ?string $observed): string
     {
-        $existingTypes = $this->splitUnion($existing ?? '');
+        $existingTypes = CallableDocblockType::normalizeMembers($this->splitUnion($existing ?? ''));
         $types = array_fill_keys($existingTypes, true);
+        $observedTypes = CallableDocblockType::normalizeMembers($this->splitUnion($observed ?? ''));
 
-        foreach ($this->splitUnion($observed ?? '') as $type) {
-            // A reflected callable signature is more precise than the broad forms older
-            // generated blocks may contain, so those forms are replaced rather than unioned.
-            if (str_starts_with(strtolower($type), 'callable(')) {
-                foreach ($existingTypes as $index => $existingType) {
-                    if (in_array(
-                        strtolower($existingType),
-                        ['callable', 'pure-callable', 'closure', '\\closure'],
-                        true,
-                    )) {
-                        unset($types[$existingType], $existingTypes[$index]);
-                    }
-                }
-            }
+        foreach ($observedTypes as $type) {
+            [$existingTypes, $types] = CallableDocblockType::replaceBroadTypes($existingTypes, $types, $type);
 
-            // A runtime observation is less precise than a written type: it never degrades one.
+            // A runtime observation is less precise than a written type: compatible manual
+            // refinements stay, while incompatible observations accumulate in the union.
             foreach ($existingTypes as $existingType) {
                 if ($this->refines($existingType, $type)) {
                     continue 2;
@@ -68,7 +58,12 @@ final class DocblockTypeMerger
             unset($types['mixed']);
         }
 
-        return $types === [] ? 'mixed' : implode('|', array_keys($types));
+        $members = array_keys($types);
+        if ($members === []) {
+            return 'mixed';
+        }
+
+        return CallableDocblockType::formatMembers($members);
     }
 
     /**
@@ -128,8 +123,9 @@ final class DocblockTypeMerger
             return true;
         }
 
-        if ($this->isCallable($written) && $this->isCallable($inferred)) {
-            return true;
+        $callableRefines = CallableDocblockType::signaturesRefine($written, $inferred, $this->refines(...));
+        if ($callableRefines !== null) {
+            return $callableRefines;
         }
 
         if (str_starts_with($written, $inferred . '<')) {
@@ -151,11 +147,6 @@ final class DocblockTypeMerger
         }
 
         return false;
-    }
-
-    private function isCallable(string $type): bool
-    {
-        return preg_match('/^(?:pure-)?callable(?:\s*\(|$)/i', $type) === 1;
     }
 
     private function unwrap(string $type): string

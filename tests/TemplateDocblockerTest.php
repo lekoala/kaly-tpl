@@ -123,6 +123,47 @@ final class TemplateDocblockerTest extends TestCase
         $this->assertStringNotContainsString('\\Closure $url', $contents);
     }
 
+    public function testIncompatibleCallableSignaturesAccumulateAndSynchronizationIsIdempotent(): void
+    {
+        $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';
+        $blocker = TemplateDocblocker::syncManaged();
+
+        $blocker->update($file, ['url' => fn(string $page): string => $page]);
+        $blocker->update($file, ['url' => fn(int $page): int => $page]);
+
+        $contents = (string) file_get_contents($file);
+        $this->assertStringContainsString(
+            ' * @var (callable(string): string)|(callable(int): int) $url' . "\n",
+            $contents,
+        );
+        $this->assertFalse($blocker->update($file, ['url' => fn(int $page): int => $page]));
+        $this->assertSame($contents, file_get_contents($file));
+    }
+
+    public function testNullableCallableReturnTypesAreGrouped(): void
+    {
+        $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';
+
+        TemplateDocblocker::syncManaged()->update($file, ['url' => fn(): ?string => null]);
+
+        $this->assertStringContainsString(
+            ' * @var callable(): (string|null) $url' . "\n",
+            (string) file_get_contents($file),
+        );
+    }
+
+    public function testNullableBroadCallableTypesAreNormalizedBeforeReplacement(): void
+    {
+        $file = $this->managed(' * @var ?callable $url');
+
+        TemplateDocblocker::syncManaged()->update($file, ['url' => fn(string $page): string => $page]);
+
+        $this->assertStringContainsString(
+            ' * @var null|(callable(string): string) $url' . "\n",
+            (string) file_get_contents($file),
+        );
+    }
+
     public function testManualDocblocksWithoutMarkerAreLeftUntouched(): void
     {
         $original = "<?php\n\n/**\n * @var \\Kaly\\Tpl\\HtmlView \$v\n * @var array<string, int> \$counts\n */\n?>\nbody";
