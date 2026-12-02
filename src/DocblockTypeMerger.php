@@ -40,6 +40,20 @@ final class DocblockTypeMerger
         $types = array_fill_keys($existingTypes, true);
 
         foreach ($this->splitUnion($observed ?? '') as $type) {
+            // A reflected callable signature is more precise than the broad forms older
+            // generated blocks may contain, so those forms are replaced rather than unioned.
+            if (str_starts_with(strtolower($type), 'callable(')) {
+                foreach ($existingTypes as $index => $existingType) {
+                    if (in_array(
+                        strtolower($existingType),
+                        ['callable', 'pure-callable', 'closure', '\\closure'],
+                        true,
+                    )) {
+                        unset($types[$existingType], $existingTypes[$index]);
+                    }
+                }
+            }
+
             // A runtime observation is less precise than a written type: it never degrades one.
             foreach ($existingTypes as $existingType) {
                 if ($this->refines($existingType, $type)) {
@@ -114,6 +128,10 @@ final class DocblockTypeMerger
             return true;
         }
 
+        if ($this->isCallable($written) && $this->isCallable($inferred)) {
+            return true;
+        }
+
         if (str_starts_with($written, $inferred . '<')) {
             return true;
         }
@@ -133,6 +151,11 @@ final class DocblockTypeMerger
         }
 
         return false;
+    }
+
+    private function isCallable(string $type): bool
+    {
+        return preg_match('/^(?:pure-)?callable(?:\s*\(|$)/i', $type) === 1;
     }
 
     private function unwrap(string $type): string
