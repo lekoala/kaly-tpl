@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Managed template docblocks infer reflected closure signatures such as `callable(string, array=): string` instead of
+  only `\Closure`. Previously generated broad `callable` or `\Closure` entries, including nullable and parenthesized
+  forms, are replaced by the reflected signature, while precise written callable contracts are preserved. Incompatible
+  observed callable signatures accumulate as parenthesized union members rather than discarding earlier observations.
+- Compound callable return types are grouped (`callable(): (string|null)`), while closures using by-reference parameters
+  or unresolvable `self`/`parent` types conservatively fall back to broad `callable`.
+
+### Docs
+
+- Documented Mago and PHPStan configuration for `.phtml` templates, migration of manual template docblocks to managed
+  blocks, and an application-owned development command that synchronizes docblocks outside normal requests.
+
 ## 0.6.1
 
 ### Fixed

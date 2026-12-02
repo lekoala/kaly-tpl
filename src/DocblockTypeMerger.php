@@ -36,11 +36,15 @@ final class DocblockTypeMerger
 
     public function merge(?string $existing, ?string $observed): string
     {
-        $existingTypes = $this->splitUnion($existing ?? '');
+        $existingTypes = CallableDocblockType::normalizeMembers($this->splitUnion($existing ?? ''));
         $types = array_fill_keys($existingTypes, true);
+        $observedTypes = CallableDocblockType::normalizeMembers($this->splitUnion($observed ?? ''));
 
-        foreach ($this->splitUnion($observed ?? '') as $type) {
-            // A runtime observation is less precise than a written type: it never degrades one.
+        foreach ($observedTypes as $type) {
+            [$existingTypes, $types] = CallableDocblockType::replaceBroadTypes($existingTypes, $types, $type);
+
+            // A runtime observation is less precise than a written type: compatible manual
+            // refinements stay, while incompatible observations accumulate in the union.
             foreach ($existingTypes as $existingType) {
                 if ($this->refines($existingType, $type)) {
                     continue 2;
@@ -54,7 +58,12 @@ final class DocblockTypeMerger
             unset($types['mixed']);
         }
 
-        return $types === [] ? 'mixed' : implode('|', array_keys($types));
+        $members = array_keys($types);
+        if ($members === []) {
+            return 'mixed';
+        }
+
+        return CallableDocblockType::formatMembers($members);
     }
 
     /**
@@ -112,6 +121,11 @@ final class DocblockTypeMerger
 
         if ($written === 'object' && str_starts_with($inferred, '\\')) {
             return true;
+        }
+
+        $callableRefines = CallableDocblockType::signaturesRefine($written, $inferred, $this->refines(...));
+        if ($callableRefines !== null) {
+            return $callableRefines;
         }
 
         if (str_starts_with($written, $inferred . '<')) {

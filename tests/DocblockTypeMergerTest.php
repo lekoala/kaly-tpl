@@ -34,6 +34,66 @@ final class DocblockTypeMergerTest extends TestCase
         yield 'unrelated class' => ['(\\Foo&\\Bar)|null', '\\Baz', '(\\Foo&\\Bar)|null|\\Baz'];
         yield 'short names are ambiguous' => ['User', '\\App\\User', 'User|\\App\\User'];
         yield 'supertype prefix is not a supertype' => ['scalarish', 'int', 'scalarish|int'];
+        yield 'written callable covers inferred callable' => [
+            'callable(string, array<string,mixed>=): string',
+            'callable(string, array=): string',
+            'callable(string, array<string,mixed>=): string',
+        ];
+        yield 'reflected callable replaces closure class' => [
+            '\\Closure',
+            'callable(string): string',
+            'callable(string): string',
+        ];
+        yield 'reflected callable replaces broad callable' => [
+            'callable',
+            'callable(string): string',
+            'callable(string): string',
+        ];
+        yield 'reflected callable replaces broad callable in union' => [
+            'callable|null',
+            'callable(string): string',
+            'null|(callable(string): string)',
+        ];
+        yield 'reflected callable replaces nullable broad callable' => [
+            '?callable',
+            'callable(string): string',
+            'null|(callable(string): string)',
+        ];
+        yield 'reflected callable replaces parenthesized broad callable' => [
+            '(callable)',
+            'callable(string): string',
+            'callable(string): string',
+        ];
+        yield 'incompatible callable observations accumulate' => [
+            'callable(string): string',
+            'callable(int): int',
+            '(callable(string): string)|(callable(int): int)',
+        ];
+        yield 'parenthesized incompatible callable observations accumulate' => [
+            '(callable(string): string)|(callable(int): int)',
+            'callable(float): float',
+            '(callable(string): string)|(callable(int): int)|(callable(float): float)',
+        ];
+        yield 'omitting an optional observed parameter is a compatible narrowing' => [
+            'callable(string): string',
+            'callable(string, array=): string',
+            'callable(string): string',
+        ];
+        yield 'an optional written parameter cannot cover a required observed one' => [
+            'callable(string, array=): string',
+            'callable(string, array): string',
+            '(callable(string, array=): string)|(callable(string, array): string)',
+        ];
+        yield 'unsupported callable syntax stays grouped in union' => [
+            'callable(string $x): string',
+            'callable(int): int',
+            '(callable(string $x): string)|(callable(int): int)',
+        ];
+        yield 'unrelated callable and object widen' => [
+            'callable(string): string',
+            '\\stdClass',
+            '(callable(string): string)|\\stdClass',
+        ];
     }
 
     #[DataProvider('types')]
