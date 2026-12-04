@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- Ordered template paths per namespace. `ViewEngine::prependPath()` registers high-priority application overrides and
+  `ViewEngine::appendPath()` registers lower-priority fallbacks, while `addPath()` keeps replacing the namespace paths.
+  Resolution uses the first existing file in order for pages, layouts, partials and `each()` templates. Registering an
+  already known path with `prependPath()` or `appendPath()` moves it to that priority without duplicating it.
+
+### Fixed
+
+- Template fallback applies only to missing files. A resolved path outside its namespace root, including a symlinked
+  directory, raises the containment exception instead of falling through to another root, and rendering failures in an
+  override are never masked by the package template.
+
 ## 0.6.2
 
 ### Added

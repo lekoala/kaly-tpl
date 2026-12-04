@@ -86,9 +86,30 @@ final class ViewEngine
         return $this;
     }
 
+    /**
+     * Replace every registered path for a namespace with one path.
+     */
     public function addPath(string $namespace, string $path): self
     {
         $this->locator->addPath($namespace, $path);
+        return $this;
+    }
+
+    /**
+     * Add a namespace path before the existing ones, for application overrides.
+     */
+    public function prependPath(string $namespace, string $path): self
+    {
+        $this->locator->prependPath($namespace, $path);
+        return $this;
+    }
+
+    /**
+     * Add a namespace path after the existing ones, for lower-priority fallbacks.
+     */
+    public function appendPath(string $namespace, string $path): self
+    {
+        $this->locator->appendPath($namespace, $path);
         return $this;
     }
 

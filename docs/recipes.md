@@ -73,7 +73,7 @@ Blocks are not scoped to a component: they live in the render context, shared by
 
 ## Engine lifetime and globals
 
-The engine is mutable: `addGlobal()`, `addPath()`, `locale()`, `escaper()` and `formatter()` change instance state. In a
+The engine is mutable: `addGlobal()`, path registration, `locale()`, `escaper()` and `formatter()` change instance state. In a
 long-lived worker (RoadRunner, Swoole, FrankenPHP, …) a shared engine would therefore leak per-request values between
 requests.
 
