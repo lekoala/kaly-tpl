@@ -38,13 +38,8 @@ final class TemplateLocator
      */
     public function addPath(string $namespace, string $path): void
     {
-        $real = $this->normalizePath($namespace, $path);
-        $paths = [$real];
-
-        if (($this->paths[$namespace] ?? null) !== $paths) {
-            $this->paths[$namespace] = $paths;
-            $this->resolved = [];
-        }
+        $this->paths[$namespace] = [$this->normalizePath($namespace, $path)];
+        $this->resolved = [];
     }
 
     /**
@@ -131,12 +126,16 @@ final class TemplateLocator
             $files[] = $file;
 
             $real = realpath($file);
-            if ($real === false || !is_file($real)) {
+            if ($real === false) {
                 continue;
             }
 
             if (!$this->isWithinRoot($real, $root)) {
                 throw new \RuntimeException(sprintf('View "%s" resolves outside of its namespace.', $template));
+            }
+
+            if (!is_file($real)) {
+                continue;
             }
 
             return $real;

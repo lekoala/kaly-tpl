@@ -48,8 +48,10 @@ $view->appendPath('admin', $sharedFallbackTemplates);
 ```
 
 The same ordered resolution applies to pages, layouts, partials and `each()` templates, with both `@admin/...` and
-`admin::...` syntaxes. Paths are normalized and deduplicated. Changing the registry invalidates cached resolutions, while
-debug mode resolves templates on every render so overrides created during development are detected immediately.
+`admin::...` syntaxes. Paths are normalized and deduplicated. Prepending or appending an already registered path moves it
+to the requested priority instead of duplicating it. Changing the registry invalidates cached resolutions, and calling
+`addPath()` always invalidates them even when the same path is registered again. Debug mode resolves templates on every
+render so overrides created during development are detected immediately.
 
 Fallback is strictly limited to missing files. If a template exists but resolves outside its root through a symlink, or if
 the selected override fails while rendering, the exception is preserved: the engine never silently masks it by rendering

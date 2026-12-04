@@ -30,6 +30,25 @@ final class OrderedTemplatePathsTest extends TestCase
         $this->assertSame('replacement', (string) $view->render('@ui/other'));
     }
 
+    public function testAddPathInvalidatesTheCacheEvenWhenRegisteringTheSamePathAgain(): void
+    {
+        $root = $this->views([
+            'a.phtml' => 'a',
+            'b.phtml' => 'b',
+        ]);
+        $this->symlinkOrSkip($root . '/a.phtml', $root . '/card.phtml');
+        $view = new ViewEngine($root);
+
+        $this->assertSame('a', (string) $view->render('card'));
+
+        unlink($root . '/card.phtml');
+        $this->symlinkOrSkip($root . '/b.phtml', $root . '/card.phtml');
+        clearstatcache();
+        $view->addPath('', $root);
+
+        $this->assertSame('b', (string) $view->render('card'));
+    }
+
     public function testPrependPathOverridesOnlyTemplatesPresentInTheApplication(): void
     {
         $package = $this->views([
@@ -72,6 +91,21 @@ final class OrderedTemplatePathsTest extends TestCase
         $this->assertSame('application', (string) $view->prependPath('ui', $application)->render('@ui/card'));
     }
 
+    public function testReRegisteringAPathMovesItsPriorityWithoutDuplicatingIt(): void
+    {
+        $application = $this->views(['card.phtml' => 'application']);
+        $package = $this->views(['card.phtml' => 'package']);
+        $fallback = $this->views(['card.phtml' => 'fallback']);
+        $view = (new ViewEngine($package))
+            ->addPath('ui', $package)
+            ->prependPath('ui', $application)
+            ->appendPath('ui', $fallback);
+
+        $this->assertSame('application', (string) $view->render('@ui/card'));
+        $this->assertSame('fallback', (string) $view->prependPath('ui', $fallback)->render('@ui/card'));
+        $this->assertSame('application', (string) $view->appendPath('ui', $fallback)->render('@ui/card'));
+    }
+
     public function testDebugModeDetectsAnOverrideCreatedAfterTheFirstResolution(): void
     {
         $package = $this->views(['card.phtml' => 'package']);
@@ -111,17 +145,24 @@ final class OrderedTemplatePathsTest extends TestCase
         $package = $this->views(['.keep' => '']);
         $fallback = $this->views(['card.phtml' => 'fallback']);
 
-        set_error_handler(static fn(): bool => true);
-        try {
-            $symlinked = symlink($outside . '/card.phtml', $package . '/card.phtml');
-        } finally {
-            restore_error_handler();
-        }
+        $this->symlinkOrSkip($outside . '/card.phtml', $package . '/card.phtml');
 
-        if (!$symlinked) {
-            $this->markTestSkipped('Symlinks are not available.');
-        }
+        $view = (new ViewEngine($package))
+            ->addPath('ui', $package)
+            ->appendPath('ui', $fallback);
 
+        $this->expectException(ViewException::class);
+        $this->expectExceptionMessage('View "@ui/card" resolves outside of its namespace.');
+
+        $view->render('@ui/card');
+    }
+
+    public function testSymlinkedDirectoryOutsideARootDoesNotFallBack(): void
+    {
+        $outside = $this->views(['.keep' => '']);
+        $package = $this->views(['.keep' => '']);
+        $fallback = $this->views(['card.phtml' => 'fallback']);
+        $this->symlinkOrSkip($outside, $package . '/card.phtml');
         $view = (new ViewEngine($package))
             ->addPath('ui', $package)
             ->appendPath('ui', $fallback);
@@ -193,6 +234,22 @@ final class OrderedTemplatePathsTest extends TestCase
         $this->assertSame('package-layout[application-partial]', trim($html));
     }
 
+    public function testEachTemplatesUseTheSameOrderedResolution(): void
+    {
+        $package = $this->views([
+            'index.phtml' => "<?= \$v->each(\$items, '@ui/item', as: 'item') ?>",
+            'item.phtml' => '<?= $v->e($item) ?>:package;',
+        ]);
+        $application = $this->views([
+            'item.phtml' => '<?= $v->e($item) ?>:application;',
+        ]);
+        $view = (new ViewEngine($package))
+            ->addPath('ui', $package)
+            ->prependPath('ui', $application);
+
+        $this->assertSame('x:application;', trim((string) $view->render('@ui/index', ['items' => ['x']])));
+    }
+
     public function testInvalidPathsAndNamespacesAreStillRejected(): void
     {
         $dir = $this->views(['index.phtml' => 'index']);
@@ -209,5 +266,19 @@ final class OrderedTemplatePathsTest extends TestCase
         $this->expectExceptionMessage('Invalid view path');
 
         $view->appendPath('ui', $dir . '/missing');
+    }
+
+    private function symlinkOrSkip(string $target, string $link): void
+    {
+        set_error_handler(static fn(): bool => true);
+        try {
+            $symlinked = symlink($target, $link);
+        } finally {
+            restore_error_handler();
+        }
+
+        if (!$symlinked) {
+            $this->markTestSkipped('Symlinks are not available.');
+        }
     }
 }
