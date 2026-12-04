@@ -6,7 +6,7 @@ namespace Kaly\Tpl;
 
 /**
  * Resolves template names (`users/index`, `@admin/users/index`, `admin::users/index`)
- * to files inside their registered namespace root.
+ * to files inside their ordered namespace roots.
  *
  * Resolved files are cached by template name, so each() items skip realpath() and
  * is_file(). Missing templates are never cached.
@@ -15,7 +15,7 @@ namespace Kaly\Tpl;
  */
 final class TemplateLocator
 {
-    /** @var array<string, string> */
+    /** @var array<string, list<string>> */
     private array $paths = [];
 
     /** @var array<string, string> */
@@ -33,7 +33,58 @@ final class TemplateLocator
         $this->extension = $extension;
     }
 
+    /**
+     * Replace every registered path for a namespace with one path.
+     */
     public function addPath(string $namespace, string $path): void
+    {
+        $real = $this->normalizePath($namespace, $path);
+        $paths = [$real];
+
+        if (($this->paths[$namespace] ?? null) !== $paths) {
+            $this->paths[$namespace] = $paths;
+            $this->resolved = [];
+        }
+    }
+
+    /**
+     * Add a path before the existing namespace paths.
+     */
+    public function prependPath(string $namespace, string $path): void
+    {
+        $this->insertPath($namespace, $path, prepend: true);
+    }
+
+    /**
+     * Add a path after the existing namespace paths.
+     */
+    public function appendPath(string $namespace, string $path): void
+    {
+        $this->insertPath($namespace, $path, prepend: false);
+    }
+
+    private function insertPath(string $namespace, string $path, bool $prepend): void
+    {
+        $real = $this->normalizePath($namespace, $path);
+        $paths = $this->paths[$namespace] ?? [];
+        $paths = array_values(array_filter(
+            $paths,
+            static fn (string $existing): bool => $existing !== $real,
+        ));
+
+        if ($prepend) {
+            array_unshift($paths, $real);
+        } else {
+            $paths[] = $real;
+        }
+
+        if (($this->paths[$namespace] ?? null) !== $paths) {
+            $this->paths[$namespace] = $paths;
+            $this->resolved = [];
+        }
+    }
+
+    private function normalizePath(string $namespace, string $path): string
     {
         if ($namespace !== '' && !preg_match('/^[A-Za-z_][A-Za-z0-9_.-]*$/', $namespace)) {
             throw new ViewUsageException(sprintf('Invalid view namespace "%s".', $namespace));
@@ -44,8 +95,7 @@ final class TemplateLocator
             throw new ViewUsageException(sprintf('Invalid view path "%s".', $path));
         }
 
-        $this->paths[$namespace] = rtrim($real, DIRECTORY_SEPARATOR);
-        $this->resolved = [];
+        return rtrim($real, DIRECTORY_SEPARATOR);
     }
 
     /**
@@ -78,17 +128,32 @@ final class TemplateLocator
             $name .= $extension;
         }
 
-        $file = $this->paths[$namespace] . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $name);
-        $real = realpath($file);
-        if ($real === false || !is_file($real)) {
-            throw new \RuntimeException(sprintf('View "%s" not found at "%s".', $template, $file));
+        $files = [];
+        foreach ($this->paths[$namespace] as $root) {
+            $file = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $name);
+            $files[] = $file;
+
+            $real = realpath($file);
+            if ($real === false || !is_file($real)) {
+                continue;
+            }
+
+            if (!$this->isWithinRoot($real, $root)) {
+                throw new \RuntimeException(sprintf('View "%s" resolves outside of its namespace.', $template));
+            }
+
+            return $real;
         }
 
-        if (!$this->isWithinRoot($real, $this->paths[$namespace])) {
-            throw new \RuntimeException(sprintf('View "%s" resolves outside of its namespace.', $template));
+        if (count($files) === 1) {
+            throw new \RuntimeException(sprintf('View "%s" not found at "%s".', $template, $files[0]));
         }
 
-        return $real;
+        throw new \RuntimeException(sprintf(
+            'View "%s" not found in any registered path ("%s").',
+            $template,
+            implode('", "', $files),
+        ));
     }
 
     /** @return array{string, string} */

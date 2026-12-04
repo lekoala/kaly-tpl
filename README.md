@@ -10,7 +10,7 @@ Kaly Tpl stays close to PHP while adding the small amount of structure usually m
 - one typed `$v` runtime instead of global helper functions;
 - explicit escaping for HTML, attributes, URLs, JSON and attribute bags;
 - layouts, blocks and stacks, with explicit layout data;
-- namespaced template paths;
+- namespaced template paths, with ordered per-file overrides and fallbacks;
 - `each()` with useful loop metadata, including generator lookahead;
 - injectable escaping and value formatting;
 - native IDE completion without a template-language plugin, with optional development-time PHPDoc generation;
