@@ -67,10 +67,7 @@ final class TemplateLocator
     {
         $real = $this->normalizePath($namespace, $path);
         $paths = $this->paths[$namespace] ?? [];
-        $paths = array_values(array_filter(
-            $paths,
-            static fn (string $existing): bool => $existing !== $real,
-        ));
+        $paths = array_values(array_filter($paths, static fn(string $existing): bool => $existing !== $real));
 
         if ($prepend) {
             array_unshift($paths, $real);

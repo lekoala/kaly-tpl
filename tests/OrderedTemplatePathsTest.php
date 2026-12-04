@@ -111,7 +111,14 @@ final class OrderedTemplatePathsTest extends TestCase
         $package = $this->views(['.keep' => '']);
         $fallback = $this->views(['card.phtml' => 'fallback']);
 
-        if (!@symlink($outside . '/card.phtml', $package . '/card.phtml')) {
+        set_error_handler(static fn(): bool => true);
+        try {
+            $symlinked = symlink($outside . '/card.phtml', $package . '/card.phtml');
+        } finally {
+            restore_error_handler();
+        }
+
+        if (!$symlinked) {
             $this->markTestSkipped('Symlinks are not available.');
         }
 
