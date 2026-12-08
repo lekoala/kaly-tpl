@@ -23,6 +23,28 @@ if ($view->exists('@admin/users/index')) {
 
 Resolved templates are constrained to their registered root, including when symlinks are involved.
 
+## Relative references inside namespaced templates
+
+A template rendered in a namespace resolves its unqualified `layout()`, `inc()` and `each()`
+references in that same namespace. The namespace is the one of the template making the call,
+not the namespace of the initial page:
+
+| Calling template | Reference | Resolution |
+| --- | --- | --- |
+| `@blog/index` | `post` | `@blog/post` |
+| `@blog/index` | `layout` | `@blog/layout` |
+| `@blog/index` | `@app/layout` | `@app/layout` |
+| `@app/layout` | `header` | `@app/header` |
+| `index` | `header` | `header` |
+
+This makes a reusable layout or partial keep references to its own namespace when several
+modules use it. There is no fallback to the global namespace for a missing relative reference:
+write the namespace explicitly when another namespace is intended. References made by the
+global namespace remain global. A nested `render()` starts a new render and never inherits the
+namespace of the template that called it. An unqualified `layout:` argument passed to
+`render()` is caller input rather than a template reference, so it remains in the global
+namespace; write `@blog/layout` there when that is the intended layout.
+
 ## Ordered paths and package overrides
 
 `addPath()` keeps its replacement semantics: calling it again replaces every path already registered for the namespace.
