@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** a template rendered in a namespace now resolves its unqualified `layout()`, `inc()` and `each()`
+  references in that template's own namespace: `@blog/index` resolves `post` as `@blog/post`, and a reusable
+  `@app/layout` resolves `header` as `@app/header`. Explicit `@app/...` and `app::...` references are unchanged,
+  references made by global templates remain global, and nested `render()` calls start a fresh resolution context.
+  Missing relative templates no longer fall back to a same-named global template. An unqualified `layout:` argument
+  passed to `render()` is caller input and remains global.
+
 ## 0.7.0
 
 ### Added

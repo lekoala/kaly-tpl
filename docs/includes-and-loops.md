@@ -7,7 +7,9 @@
 ```
 
 The partial receives its explicit data, configured globals, the render `sharedData` and `$v`. It does not see the parent
-template's local variables. A partial cannot select a layout.
+template's local variables. A partial cannot select a layout. Inside a namespaced template, an unqualified partial name
+is relative to that template's namespace (see
+[Namespaced paths](namespaces.md#relative-references-inside-namespaced-templates)).
 
 ## Inline loops
 

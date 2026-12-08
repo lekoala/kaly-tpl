@@ -224,7 +224,14 @@ final class ViewEngine
         ?ValueFormatter $formatter = null,
     ): Html {
         $file = $this->resolve($template);
-        $runtime = new TemplateRuntime($this, $context, $this->escaper, $formatter ?? $this->formatter, $allowLayout);
+        $runtime = new TemplateRuntime(
+            $this,
+            $context,
+            $this->escaper,
+            $formatter ?? $this->formatter,
+            $allowLayout,
+            $this->locator->namespaceOf($template),
+        );
 
         /** @param array<string, mixed> $__kalyData */
         $render = static function (

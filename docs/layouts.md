@@ -21,6 +21,12 @@ Layouts access the current content with:
 <?= $v->content() ?>
 ```
 
+Inside a namespaced page or layout, an unqualified `$v->layout()` reference is relative to
+that template's namespace (see
+[Namespaced paths](namespaces.md#relative-references-inside-namespaced-templates)). An
+unqualified `layout:` argument passed to `render()` remains caller input in the global
+namespace.
+
 ## Passing data to a layout
 
 Layouts receive the configured globals and the page content, but not the page render data. Pass exactly what the layout

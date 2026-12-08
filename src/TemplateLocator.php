@@ -152,6 +152,14 @@ final class TemplateLocator
         ));
     }
 
+    /**
+     * The namespace carried by a template name, or the empty string for the global namespace.
+     */
+    public function namespaceOf(string $template): string
+    {
+        return $this->splitName($template)[0];
+    }
+
     /** @return array{string, string} */
     private function splitName(string $template): array
     {

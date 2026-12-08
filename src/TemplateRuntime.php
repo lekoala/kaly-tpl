@@ -23,6 +23,7 @@ final class TemplateRuntime implements HtmlView
         private readonly Escaper $escaper,
         private readonly ValueFormatter $formatter,
         private readonly bool $allowLayout = true,
+        private readonly string $currentNamespace = '',
     ) {}
 
     public function e(mixed $value): string
@@ -111,7 +112,7 @@ final class TemplateRuntime implements HtmlView
     {
         // The runtime carries the formatter of its own render, so an include
         // (direct or through each()) never falls back to the engine default.
-        return $this->engine->renderPartial($template, $data, $this->context, $this->formatter);
+        return $this->engine->renderPartial($this->qualifyTemplate($template), $data, $this->context, $this->formatter);
     }
 
     public function each(
@@ -203,7 +204,20 @@ final class TemplateRuntime implements HtmlView
             );
         }
 
-        $this->context->setLayout($template, $data);
+        $this->context->setLayout($this->qualifyTemplate($template), $data);
+    }
+
+    /**
+     * Resolve an unqualified reference in the namespace of the template that
+     * makes the call. Explicit namespaces and the global namespace are unchanged.
+     */
+    private function qualifyTemplate(string $template): string
+    {
+        if ($this->currentNamespace === '' || str_starts_with($template, '@') || str_contains($template, '::')) {
+            return $template;
+        }
+
+        return '@' . $this->currentNamespace . '/' . $template;
     }
 
     public function title(?string $title = null): string
