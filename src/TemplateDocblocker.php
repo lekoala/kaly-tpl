@@ -8,47 +8,80 @@ namespace Kaly\Tpl;
  * Adds or updates managed template docblocks in development.
  *
  * Only docblocks marked with `@kaly-template` are synchronized. Manual docblocks
- * without the marker are left untouched.
+ * without the marker are left untouched, and a hand-written
+ * `@var \Kaly\Tpl\HtmlView $v` without the marker opts the template out entirely.
+ *
+ * Source modification can be restricted to explicit template roots: when allowed
+ * roots are given, files outside them are never written. Read-only files and failed
+ * writes are reported by returning false instead of throwing, so a docblock refresh
+ * never breaks an otherwise valid render.
+ *
+ * Header extraction, merging and root checks branch over the managed/manual/absent
+ * header forms, so the class-level cyclomatic complexity is inherently above the
+ * generic threshold.
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final readonly class TemplateDocblocker
 {
     private const MARKER = '@kaly-template';
 
+    /** @var list<string>|null */
+    private ?array $allowedRoots;
+
+    /**
+     * @param list<string>|null $allowedRoots template roots that may be rewritten;
+     *                                        null (default) allows any file, an empty
+     *                                        list allows none
+     */
     public function __construct(
         private DocblockTypeInferrer $inferrer = new DocblockTypeInferrer(),
         private bool $syncManagedBlocks = true,
         private DocblockTypeMerger $merger = new DocblockTypeMerger(),
-    ) {}
-
-    public static function ensureOnly(): self
-    {
-        return new self(syncManagedBlocks: false);
+        ?array $allowedRoots = null,
+    ) {
+        $this->allowedRoots = $allowedRoots === null ? null : $this->normalizeRoots($allowedRoots);
     }
 
-    public static function syncManaged(): self
+    /** @param list<string>|null $allowedRoots */
+    public static function ensureOnly(?array $allowedRoots = null): self
     {
-        return new self(syncManagedBlocks: true);
+        return new self(syncManagedBlocks: false, allowedRoots: $allowedRoots);
+    }
+
+    /** @param list<string>|null $allowedRoots */
+    public static function syncManaged(?array $allowedRoots = null): self
+    {
+        return new self(syncManagedBlocks: true, allowedRoots: $allowedRoots);
     }
 
     /**
      * @param array<string, mixed> $data
+     * @param list<string> $conditionalNames shared/global variables documented only
+     *                                       when the template source references them
      */
-    public function update(string $file, array $data): bool
+    public function update(string $file, array $data, array $conditionalNames = []): bool
     {
+        if (!$this->isAllowed($file) || !is_writable($file)) {
+            return false;
+        }
+
         $contents = file_get_contents($file);
         if ($contents === false) {
             throw new \RuntimeException(sprintf('Unable to read template "%s".', $file));
         }
 
-        $vars = $this->variablesFromData($data);
-        $newContents = $this->replaceOrPrepend($contents, $vars);
+        $referenced = TemplateVariableScanner::referencedVariables($contents);
+        $conditional = array_fill_keys($conditionalNames, true);
+        $vars = $this->variablesFromData($data, $conditional, $referenced);
+        $newContents = $this->replaceOrPrepend($contents, $vars, $conditional, $referenced);
 
         if ($newContents === $contents) {
             return false;
         }
 
         if (file_put_contents($file, $newContents, LOCK_EX) === false) {
-            throw new \RuntimeException(sprintf('Unable to write template "%s".', $file));
+            return false;
         }
 
         if (function_exists('opcache_invalidate')) {
@@ -60,9 +93,11 @@ final readonly class TemplateDocblocker
 
     /**
      * @param array<string, mixed> $data
+     * @param array<string, true> $conditional
+     * @param array<string, true> $referenced
      * @return array<string, string>
      */
-    private function variablesFromData(array $data): array
+    private function variablesFromData(array $data, array $conditional, array $referenced): array
     {
         $vars = ['v' => '\\' . HtmlView::class];
 
@@ -72,14 +107,22 @@ final readonly class TemplateDocblocker
                 continue;
             }
 
+            if (array_key_exists($name, $conditional) && !array_key_exists($name, $referenced)) {
+                continue;
+            }
+
             $vars[$name] = $this->inferrer->infer($value);
         }
 
         return $vars;
     }
 
-    /** @param array<string, string> $vars */
-    private function replaceOrPrepend(string $contents, array $vars): string
+    /**
+     * @param array<string, string> $vars
+     * @param array<string, true> $conditional
+     * @param array<string, true> $referenced
+     */
+    private function replaceOrPrepend(string $contents, array $vars, array $conditional, array $referenced): string
     {
         if ($this->hasViewRuntimeDocblock($contents) && !str_contains($contents, self::MARKER)) {
             return $contents;
@@ -93,7 +136,7 @@ final readonly class TemplateDocblocker
             }
 
             [$existing, $descriptions, $otherLines] = $this->parseDocblock($managed);
-            $merged = $this->mergeVariables($existing, $vars);
+            $merged = $this->mergeVariables($existing, $vars, $conditional, $referenced, $descriptions);
 
             return $this->composeHeader(
                 $this->stripManagedHeader($contents),
@@ -188,10 +231,18 @@ final readonly class TemplateDocblocker
     /**
      * @param array<string, string> $existing
      * @param array<string, string> $observed
+     * @param array<string, true> $conditional
+     * @param array<string, true> $referenced
+     * @param array<string, string> $descriptions
      * @return array<string, string>
      */
-    private function mergeVariables(array $existing, array $observed): array
-    {
+    private function mergeVariables(
+        array $existing,
+        array $observed,
+        array $conditional,
+        array $referenced,
+        array $descriptions = [],
+    ): array {
         $merged = ['v' => '\\' . HtmlView::class];
 
         foreach ([...array_keys($existing), ...array_keys($observed)] as $name) {
@@ -199,10 +250,63 @@ final readonly class TemplateDocblocker
                 continue;
             }
 
+            // Stale shared/global annotations are dropped once the template stops
+            // referencing the variable. A line carrying a hand-written description
+            // counts as manually authored and is never pruned silently.
+            if (
+                array_key_exists($name, $conditional)
+                && !array_key_exists($name, $referenced)
+                && !array_key_exists($name, $descriptions)
+            ) {
+                continue;
+            }
+
             $merged[$name] = $this->merger->merge($existing[$name] ?? null, $observed[$name] ?? null);
         }
 
         return $merged;
+    }
+
+    /**
+     * @param list<string> $roots
+     * @return list<string>
+     */
+    private function normalizeRoots(array $roots): array
+    {
+        $normalized = [];
+        foreach ($roots as $root) {
+            $real = realpath($root);
+            if ($real !== false && is_dir($real)) {
+                $normalized[] = rtrim($real, DIRECTORY_SEPARATOR);
+            }
+        }
+
+        return $normalized;
+    }
+
+    private function isAllowed(string $file): bool
+    {
+        if ($this->allowedRoots === null) {
+            return true;
+        }
+
+        $real = realpath($file);
+        if ($real === false) {
+            return false;
+        }
+
+        foreach ($this->allowedRoots as $root) {
+            $prefix = $root . DIRECTORY_SEPARATOR;
+            $matches = DIRECTORY_SEPARATOR === '\\'
+                ? strcasecmp(substr($real, 0, strlen($prefix)), $prefix) === 0
+                : str_starts_with($real, $prefix);
+
+            if ($matches || strcasecmp($real, $root) === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -164,6 +164,134 @@ final class TemplateDocblockerTest extends TestCase
         );
     }
 
+    public function testEmptyArrayObservationDoesNotEraseRefinedCollectionTypes(): void
+    {
+        $file = $this->managed(implode("\n", [
+            ' * @var list<\stdClass> $users',
+            ' * @var array<string, \stdClass> $postsBySlug',
+            ' * @var array $history',
+        ]));
+
+        TemplateDocblocker::syncManaged()->update($file, [
+            'users' => [],
+            'postsBySlug' => [],
+            'history' => [new \stdClass()],
+        ]);
+
+        $contents = (string) file_get_contents($file);
+        $this->assertStringContainsString(" * @var list<\\stdClass> \$users\n", $contents);
+        $this->assertStringContainsString(" * @var array<string, \\stdClass> \$postsBySlug\n", $contents);
+        $this->assertStringContainsString(" * @var list<\\stdClass> \$history\n", $contents);
+        $this->assertStringNotContainsString('array|list', $contents);
+    }
+
+    public function testInferredCollectionsDoNotWidenRefinedWrittenForms(): void
+    {
+        $file = $this->managed(implode("\n", [
+            ' * @var string[] $tags',
+            ' * @var array<string, int|string> $counts',
+        ]));
+
+        TemplateDocblocker::syncManaged()->update($file, [
+            'tags' => ['a', 'b'],
+            'counts' => ['a' => 1],
+        ]);
+
+        $contents = (string) file_get_contents($file);
+        $this->assertStringContainsString(" * @var string[] \$tags\n", $contents);
+        $this->assertStringContainsString(" * @var array<string, int|string> \$counts\n", $contents);
+    }
+
+    public function testConditionalVariablesAreDocumentedOnlyWhenReferenced(): void
+    {
+        $used = $this->views(['index.phtml' => '<?= $csrfToken ?>']) . '/index.phtml';
+        $unused = $this->views(['index.phtml' => '<?= $v->e($title) ?>']) . '/index.phtml';
+        $commentOnly =
+            $this->views(['index.phtml' => '<?php // $csrfToken is set by the controller ?>body']) . '/index.phtml';
+        $blocker = TemplateDocblocker::syncManaged();
+
+        $blocker->update($used, ['title' => 'Hi', 'csrfToken' => bin2hex(random_bytes(4))], ['csrfToken']);
+        $blocker->update($unused, ['title' => 'Hi', 'csrfToken' => bin2hex(random_bytes(4))], ['csrfToken']);
+        $blocker->update($commentOnly, ['title' => 'Hi', 'csrfToken' => bin2hex(random_bytes(4))], ['csrfToken']);
+
+        $this->assertStringContainsString(" * @var string \$csrfToken\n", (string) file_get_contents($used));
+        $this->assertStringNotContainsString('$csrfToken', (string) file_get_contents($unused));
+        $this->assertStringNotContainsString('@var string $csrfToken', (string) file_get_contents($commentOnly));
+        // Explicit variables and $v are documented regardless of the reference scan.
+        $this->assertStringContainsString(" * @var string \$title\n", (string) file_get_contents($unused));
+    }
+
+    public function testStaleConditionalAnnotationsArePrunedButDescribedOnesKept(): void
+    {
+        $body = '<?= $v->e($title) ?>';
+        $file = $this->managed(implode("\n", [
+            ' * @var string $csrfToken',
+            ' * @var \\stdClass $auth the signed-in user',
+        ]));
+        $contents = (string) file_get_contents($file);
+        $contents = str_replace('?>' . "\n" . 'body', '?>' . $body, $contents);
+        file_put_contents($file, $contents);
+
+        TemplateDocblocker::syncManaged()->update(
+            $file,
+            ['title' => 'Hi', 'csrfToken' => bin2hex(random_bytes(4)), 'auth' => new \stdClass()],
+            ['csrfToken', 'auth'],
+        );
+
+        $result = (string) file_get_contents($file);
+        $this->assertStringNotContainsString("\$csrfToken\n", $result);
+        $this->assertStringContainsString(" * @var \\stdClass \$auth the signed-in user\n", $result);
+    }
+
+    public function testFilesOutsideAllowedRootsAreNeverRewritten(): void
+    {
+        $inside = $this->views(['inside.phtml' => 'body']);
+        $outside = $this->views(['outside.phtml' => 'body']) . '/outside.phtml';
+        $blocker = TemplateDocblocker::syncManaged(allowedRoots: [$inside]);
+
+        $this->assertTrue($blocker->update($inside . '/inside.phtml', ['title' => 'Hi']));
+        $this->assertFalse($blocker->update($outside, ['title' => 'Hi']));
+        $this->assertSame('body', file_get_contents($outside));
+
+        $none = TemplateDocblocker::syncManaged(allowedRoots: []);
+        $this->assertFalse($none->update($inside . '/inside.phtml', ['other' => 1]));
+    }
+
+    public function testReadOnlyTemplatesAreLeftAloneWithoutThrowing(): void
+    {
+        $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';
+        chmod($file, 0o444);
+        try {
+            if (is_writable($file)) {
+                $this->markTestSkipped('chmod does not make this file read-only on this platform/user.');
+            }
+
+            $changed = TemplateDocblocker::syncManaged()->update($file, ['title' => 'Hi']);
+
+            $this->assertFalse($changed);
+            $this->assertSame('body', file_get_contents($file));
+        } finally {
+            chmod($file, 0o666);
+        }
+    }
+
+    public function testAutoDocblockWorksWithoutDebugAndNeverWritesVendorTemplates(): void
+    {
+        $dir = $this->views(['index.phtml' => '<?= $v->e($title) ?>']);
+        $engine = (new ViewEngine($dir))->autoDocblock();
+
+        $this->assertSame('hi', (string) $engine->render('index', ['title' => 'hi']));
+        $this->assertStringContainsString(
+            " * @var string \$title\n",
+            (string) file_get_contents($dir . '/index.phtml'),
+        );
+
+        $disabled = (new ViewEngine($dir))->autoDocblock(true, allowedRoots: []);
+        $before = (string) file_get_contents($dir . '/index.phtml');
+        $disabled->render('index', ['title' => 'again']);
+        $this->assertSame($before, file_get_contents($dir . '/index.phtml'));
+    }
+
     public function testManualDocblocksWithoutMarkerAreLeftUntouched(): void
     {
         $original = "<?php\n\n/**\n * @var \\Kaly\\Tpl\\HtmlView \$v\n * @var array<string, int> \$counts\n */\n?>\nbody";
@@ -215,6 +343,77 @@ final class TemplateDocblockerTest extends TestCase
         $this->assertSame('after', (string) $engine->render('index'));
     }
 
+    public function testBlogStyleTemplateChainDocumentsTypedClosuresPartialsAndOptionalLayoutData(): void
+    {
+        $dir = $this->views([
+            'layouts/app.phtml' => '<title><?= $v->e($title ?? \'Default\') ?></title><?= $content ?>',
+            'page.phtml' =>
+                '<?php $v->layout(\'layouts/app\', $layoutData); ?><h1><?= $v->e($heading) ?></h1>'
+                    . '<?= $v->each($posts, \'post\', as: \'post\') ?>',
+            'post.phtml' =>
+                '<h2><?= $v->e($post->title) ?></h2>' . '<a href="<?= $v->e($url($post->title)) ?>">read</a>',
+        ]);
+        $engine = (new ViewEngine($dir))->autoDocblock();
+        $shared = ['url' => static fn(string $slug): string => '/' . $slug];
+        $posts = [new BlogPost('Hello'), new BlogPost('World')];
+
+        $html = (string) $engine->render(
+            'page',
+            [
+                'heading' => 'Blog',
+                'posts' => $posts,
+                'layoutData' => ['title' => 'Home'],
+            ],
+            sharedData: $shared,
+        );
+
+        $this->assertStringContainsString('<title>Home</title>', $html);
+        $this->assertStringContainsString('<h2>Hello</h2>', $html);
+
+        $pageDoc = (string) file_get_contents($dir . '/page.phtml');
+        $this->assertStringContainsString(' * @var list<\\' . BlogPost::class . "> \$posts\n", $pageDoc);
+
+        $postDoc = (string) file_get_contents($dir . '/post.phtml');
+        $this->assertStringContainsString(' * @var \\' . BlogPost::class . " \$post\n", $postDoc);
+        $this->assertStringContainsString(" * @var int \$key\n", $postDoc);
+        $this->assertStringContainsString(' * @var \Kaly\Tpl\Loop $loop' . "\n", $postDoc);
+        $this->assertStringContainsString('$url', $postDoc);
+
+        // Second render: the layout title is absent. Absence is not optionality, so
+        // the accumulated `string` type is neither widened to nullable nor erased.
+        (string) $engine->render(
+            'page',
+            [
+                'heading' => 'Blog',
+                'posts' => $posts,
+                'layoutData' => [],
+            ],
+            sharedData: $shared,
+        );
+
+        $layoutDoc = (string) file_get_contents($dir . '/layouts/app.phtml');
+        $this->assertStringContainsString(" * @var string \$title\n", $layoutDoc);
+
+        // The partial stops using the shared capability: its stale annotation goes.
+        $postFile = $dir . '/post.phtml';
+        $stripped = preg_replace('#<a href=.*?</a>#s', '', (string) file_get_contents($postFile));
+        file_put_contents($postFile, $stripped);
+
+        (string) $engine->render(
+            'page',
+            [
+                'heading' => 'Blog',
+                'posts' => $posts,
+                'layoutData' => [],
+            ],
+            sharedData: $shared,
+        );
+
+        $postDoc = (string) file_get_contents($postFile);
+        $this->assertStringNotContainsString('@var callable(string): string $url', $postDoc);
+        $this->assertStringContainsString(' * @var \\' . BlogPost::class . " \$post\n", $postDoc);
+    }
+
     private function managed(string $varLines): string
     {
         $contents =
@@ -222,4 +421,11 @@ final class TemplateDocblockerTest extends TestCase
 
         return $this->views(['index.phtml' => $contents]) . '/index.phtml';
     }
+}
+
+final class BlogPost
+{
+    public function __construct(
+        public readonly string $title,
+    ) {}
 }

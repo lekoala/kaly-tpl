@@ -50,6 +50,48 @@ final class DocblockTypeInferrerTest extends TestCase
     {
         $this->assertSame('\\' . InvokableHelper::class, (new DocblockTypeInferrer())->infer(new InvokableHelper()));
     }
+
+    public function testHomogeneousListsAreInferredWithTheirElementType(): void
+    {
+        $inferrer = new DocblockTypeInferrer();
+
+        $this->assertSame('list<\\stdClass>', $inferrer->infer([new \stdClass(), new \stdClass()]));
+        $this->assertSame('list<string>', $inferrer->infer(['a', 'b']));
+        $this->assertSame('list<int>', $inferrer->infer([1, 2, 3]));
+        $this->assertSame('list<array>', $inferrer->infer([['id' => 1], ['id' => 2]]));
+    }
+
+    public function testAssociativeCollectionsAreInferredWithTheirKeyType(): void
+    {
+        $inferrer = new DocblockTypeInferrer();
+
+        $this->assertSame('array<string, \\stdClass>', $inferrer->infer(['home' => new \stdClass()]));
+        $this->assertSame('array<string, string>', $inferrer->infer(['a' => 'x', 'b' => 'y']));
+        $this->assertSame('array<int, string>', $inferrer->infer([2 => 'x', 5 => 'y']));
+        $this->assertSame('array<array-key, string>', $inferrer->infer(['a' => 'x', 1 => 'y']));
+    }
+
+    public function testNullableAndSmallUnionsOfElementsAreInferred(): void
+    {
+        $inferrer = new DocblockTypeInferrer();
+
+        $this->assertSame('list<\\stdClass|null>', $inferrer->infer([new \stdClass(), null]));
+        $this->assertSame('list<int|string>', $inferrer->infer([1, 'a', 2]));
+    }
+
+    public function testEmptyAndOversizedCollectionsStayConservative(): void
+    {
+        $inferrer = new DocblockTypeInferrer();
+
+        $this->assertSame('array', $inferrer->infer([]));
+        // Beyond the inspection bound the type must not be guessed from a prefix.
+        $this->assertSame('array', $inferrer->infer(array_fill(0, 21, new \stdClass())));
+        $this->assertSame('list<\\stdClass|\\DateTimeImmutable>', $inferrer->infer([
+            new \stdClass(),
+            new \DateTimeImmutable(),
+        ]));
+        $this->assertSame('array', $inferrer->infer([1, 'a', 1.5, true, null]));
+    }
 }
 
 final class InvokableHelper

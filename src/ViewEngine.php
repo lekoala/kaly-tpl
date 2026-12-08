@@ -20,6 +20,13 @@ final class ViewEngine
     private TemplateLocator $locator;
     private bool $debug = false;
     private ?TemplateDocblocker $docblocker = null;
+
+    /**
+     * When true, `autoDocblock()` was enabled without explicit roots: the permitted
+     * roots are then the engine's currently registered paths (minus vendor paths),
+     * recomputed on every render so later `addPath()` calls are honoured.
+     */
+    private bool $docblockRootsAreDynamic = false;
     private Escaper $escaper;
     private ValueFormatter $formatter;
     private bool $customFormatter = false;
@@ -44,15 +51,45 @@ final class ViewEngine
         return $this;
     }
 
-    public function autoDocblock(bool $enabled = true): self
+    /**
+     * Enable (or disable) managed template PHPDoc generation.
+     *
+     * This is the only switch needed: enabling it is an explicit opt-in to rewriting
+     * template sources, so it does not silently depend on `debug()`. Debug mode
+     * alone does not identify a writable local development environment (and is not
+     * required here); keep it for fresh template resolution and error detail.
+     *
+     * By default only templates under this engine's registered paths are rewritten,
+     * and registered paths inside a `vendor/` directory are excluded so vendor
+     * templates are never modified unless explicitly permitted. Pass
+     * `$allowedRoots` to permit an exact set of roots instead (an empty list
+     * permits none; it still counts as enabled, just never writes).
+     *
+     * @param list<string>|null $allowedRoots
+     */
+    public function autoDocblock(bool $enabled = true, ?array $allowedRoots = null): self
     {
-        $this->docblocker = $enabled ? TemplateDocblocker::syncManaged() : null;
+        if (!$enabled) {
+            $this->docblocker = null;
+            $this->docblockRootsAreDynamic = false;
+            return $this;
+        }
+
+        if ($allowedRoots === null) {
+            $this->docblocker = TemplateDocblocker::syncManaged();
+            $this->docblockRootsAreDynamic = true;
+        } else {
+            $this->docblocker = TemplateDocblocker::syncManaged(allowedRoots: $allowedRoots);
+            $this->docblockRootsAreDynamic = false;
+        }
+
         return $this;
     }
 
     public function docblocks(?TemplateDocblocker $docblocker): self
     {
         $this->docblocker = $docblocker;
+        $this->docblockRootsAreDynamic = false;
         return $this;
     }
 
@@ -274,10 +311,11 @@ final class ViewEngine
         $context->enterTemplate($template);
 
         try {
+            $explicitNames = array_map(strval(...), array_keys($data));
             $data = $this->prepareData($data, $runtime, $context);
 
-            if ($this->debug && $this->docblocker !== null) {
-                $this->docblocker->update($file, $data);
+            if ($this->docblocker !== null) {
+                $this->updateDocblock($file, $data, $explicitNames, $context);
             }
 
             $snapshot = clone $context;
@@ -290,6 +328,67 @@ final class ViewEngine
         } finally {
             $context->leaveTemplate();
         }
+    }
+
+    /**
+     * Refresh the managed docblock for one template, if any.
+     *
+     * Docblock generation is a development aid: any failure here (unreadable or
+     * read-only file, unwritable root) must not break an otherwise valid render.
+     *
+     * @param array<string, mixed> $data prepared render data
+     * @param list<string> $explicitNames names passed explicitly for this template
+     *                                    (page data, layout data, `each()`/`inc()` data)
+     */
+    private function updateDocblock(string $file, array $data, array $explicitNames, RenderContext $context): void
+    {
+        assert($this->docblocker !== null);
+
+        if ($this->docblockRootsAreDynamic && !$this->isInPermittedRoot($file)) {
+            return;
+        }
+
+        // Globals and shared data are documented only when the template references
+        // them; explicitly passed variables are always documented. Explicit data
+        // wins over a global of the same name, so it is never conditional.
+        $conditional = array_values(array_diff([
+            ...array_keys($this->globals),
+            ...array_keys($context->sharedData()),
+        ], $explicitNames));
+
+        try {
+            $this->docblocker->update($file, $data, array_map(strval(...), $conditional));
+        } catch (\Throwable) {
+            // @mago-expect lint:no-empty-catch-clause -- a docblock refresh must never break rendering.
+        }
+    }
+
+    private function isInPermittedRoot(string $file): bool
+    {
+        foreach ($this->locator->roots() as $root) {
+            if ($this->isVendorPath($root)) {
+                continue;
+            }
+
+            $prefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+            $matches = DIRECTORY_SEPARATOR === '\\'
+                ? strcasecmp(substr($file, 0, strlen($prefix)), $prefix) === 0
+                : str_starts_with($file, $prefix);
+
+            if ($matches) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isVendorPath(string $path): bool
+    {
+        $segments = preg_split('#[\\\\/]+#', $path);
+        $segments = $segments === false ? [] : $segments;
+
+        return in_array('vendor', array_map('strtolower', $segments), true);
     }
 
     /**

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- Managed template PHPDocs: `ViewEngine::autoDocblock()` no longer requires `debug()` — enabling generation is the
+  explicit opt-in to rewriting template sources, and it works on an engine the application builds itself.
+  Generation is restricted by default to the engine's registered template roots outside `vendor/`, can be pinned
+  with `autoDocblock(allowedRoots: …)`, and read-only templates are skipped without breaking rendering.
+- Bounded collection inference for managed docblocks: homogeneous lists and associative arrays are inferred as
+  `list<T>`, `array<string, T>` or `array<int, T>` from all inspected elements (at most 20, at most 4 distinct
+  element types), falling back to plain `array` instead of guessing. Empty arrays never erase refined types.
+- Shared and global variables are documented in managed headers only when the template source references them
+  (PHP-tokenizer detection), and stale annotations are pruned when a template stops using them. Explicit render
+  data and `$v` are always documented.
+
 ### Changed
 
 - **Breaking:** a template rendered in a namespace now resolves its unqualified `layout()`, `inc()` and `each()`

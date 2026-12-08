@@ -153,6 +153,25 @@ final class TemplateLocator
     }
 
     /**
+     * Every registered template root, in registration order.
+     *
+     * @return list<string>
+     */
+    public function roots(): array
+    {
+        $roots = [];
+        foreach ($this->paths as $paths) {
+            foreach ($paths as $path) {
+                if (!in_array($path, $roots, true)) {
+                    $roots[] = $path;
+                }
+            }
+        }
+
+        return $roots;
+    }
+
+    /**
      * The namespace carried by a template name, or the empty string for the global namespace.
      */
     public function namespaceOf(string $template): string

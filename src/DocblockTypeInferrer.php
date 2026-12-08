@@ -6,6 +6,11 @@ namespace Kaly\Tpl;
 
 /**
  * Best-effort runtime value to PHPDoc type inference for template docblocks.
+ *
+ * Collection inference is deliberately shallow and bounded (see
+ * {@see CollectionDocblockType}): every inspected element contributes to the result,
+ * and anything beyond the bound (or too heterogeneous to describe honestly) falls
+ * back to plain `array` rather than a guessed type.
  */
 final class DocblockTypeInferrer
 {
@@ -28,8 +33,11 @@ final class DocblockTypeInferrer
             return $reflection->isAnonymous() ? 'object' : '\\' . $value::class;
         }
 
+        if (is_array($value)) {
+            return CollectionDocblockType::inferArray($value, $this->infer(...));
+        }
+
         return match (true) {
-            is_array($value) => 'array',
             is_string($value) => 'string',
             is_int($value) => 'int',
             is_float($value) => 'float',

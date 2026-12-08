@@ -9,6 +9,12 @@ namespace Kaly\Tpl;
  *
  * A runtime observation is less precise than a written type, so it widens a type with
  * new members but never degrades a more precise one (`list<User>` stays, `array` is dropped).
+ *
+ * Refinement branches over unions, intersections, nullables, callables and generic
+ * collection forms, so the class-level cyclomatic complexity is inherently above the
+ * generic threshold.
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class DocblockTypeMerger
 {
@@ -56,6 +62,19 @@ final class DocblockTypeMerger
 
         if (count($types) > 1) {
             unset($types['mixed']);
+
+            // A refined collection form makes a bare `array` member redundant
+            // (`array|list<User>` should collapse to `list<User>`), and an empty-array
+            // observation (`array`) never erases it: refines() above already drops
+            // such observations when a precise written form is present.
+            if (array_key_exists('array', $types)) {
+                foreach (array_keys($types) as $type) {
+                    if ($type !== 'array' && CollectionDocblockType::elementType($type) !== null) {
+                        unset($types['array']);
+                        break;
+                    }
+                }
+            }
         }
 
         $members = array_keys($types);
@@ -144,6 +163,36 @@ final class DocblockTypeMerger
             ) {
                 return true;
             }
+        }
+
+        // A plain written `iterable` covers every iterable observation, including
+        // refined array forms inferred from a runtime list.
+        if (
+            $written === 'iterable'
+            && ($inferred === 'iterable' || CollectionDocblockType::elementType($inferred) !== null)
+        ) {
+            return true;
+        }
+
+        // Generic collection forms with a compatible element type refine each other:
+        // `string[]`, `list<string>` and `array<array-key, string>` all keep a written
+        // type from being widened (or duplicated) by an inferred form of the same shape.
+        $writtenElement = CollectionDocblockType::elementType($written);
+        $inferredElement = CollectionDocblockType::elementType($inferred);
+        if ($writtenElement !== null && $inferredElement !== null) {
+            [$writtenKey, $writtenValue] = $writtenElement;
+            [$inferredKey, $inferredValue] = $inferredElement;
+
+            $keyCovers =
+                $writtenKey === null
+                || $writtenKey === 'array-key'
+                || $writtenKey === 'mixed'
+                || $inferredKey === null
+                || $writtenKey === $inferredKey
+                // `array<int, T>` (written) also covers a sequential list of T.
+                || $writtenKey === 'int' && $inferredKey === 'int';
+
+            return $keyCovers && $this->refines($writtenValue, $inferredValue);
         }
 
         return false;

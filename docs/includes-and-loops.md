@@ -34,6 +34,10 @@ or generator lookahead is useful. A `<li>` is not a component just because it is
 <?= $v->each($appointments, 'appointments/card', as: 'appointment') ?>
 ```
 
+Name the item variable (`as:`) after what it holds. The default name is `item`, which documents a loop partial
+as `@var … $item`; a domain name such as `as: 'post'` documents `$post` instead and reads better in the generated
+partial header (see [Template PHPDoc DX](phpdoc-dx.md)).
+
 Inside `appointments/card.phtml`:
 
 ```php
