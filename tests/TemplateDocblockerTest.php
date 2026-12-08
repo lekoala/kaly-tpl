@@ -373,6 +373,30 @@ final class TemplateDocblockerTest extends TestCase
         $this->assertSame($before, file_get_contents($dir . '/index.phtml'));
     }
 
+    public function testEmptyThenUnknownThenHomogeneousRendersNeverNarrowToAList(): void
+    {
+        $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';
+        $blocker = TemplateDocblocker::syncManaged();
+
+        // Render 1: empty observation — no element information either way.
+        $blocker->update($file, ['items' => []]);
+        $this->assertStringContainsString(" * @var array \$items\n", (string) file_get_contents($file));
+
+        // Render 2: heterogeneous observation — unknown elements, persisted as such
+        // (not collapsed to the bare `array` of render 1).
+        $blocker->update($file, ['items' => [1, 'a', 1.5, true, null]]);
+        $this->assertStringContainsString(
+            " * @var array<array-key, mixed> \$items\n",
+            (string) file_get_contents($file),
+        );
+
+        // Render 3: homogeneous observation must not narrow the accumulated type.
+        $blocker->update($file, ['items' => [new \stdClass()]]);
+        $contents = (string) file_get_contents($file);
+        $this->assertStringContainsString(" * @var array<array-key, mixed> \$items\n", $contents);
+        $this->assertStringNotContainsString('list<', $contents);
+    }
+
     public function testManualDocblocksWithoutMarkerAreLeftUntouched(): void
     {
         $original = "<?php\n\n/**\n * @var \\Kaly\\Tpl\\HtmlView \$v\n * @var array<string, int> \$counts\n */\n?>\nbody";

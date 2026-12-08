@@ -116,25 +116,35 @@ final class DocblockTypeMergerTest extends TestCase
             'string[]|array<string, string>',
         ];
         yield 'T[] covers a list observation' => ['string[]', 'list<string>', 'string[]'];
-        yield 'unknown elements widen a refined list to array' => [
+        yield 'unknown elements widen a refined list and persist' => [
             'list<\\stdClass>',
             'array<array-key, mixed>',
-            'array',
+            'array<array-key, mixed>',
         ];
         yield 'unknown elements keep non-collection members' => [
             'list<\\stdClass>|null',
             'array<array-key, mixed>',
-            'array|null',
+            'array<array-key, mixed>|null',
         ];
         yield 'unknown elements are covered by a plain iterable' => [
             'iterable',
             'array<array-key, mixed>',
             'iterable',
         ];
-        yield 'unknown elements without prior type become array' => [
+        yield 'unknown elements without prior type stay unknown' => [
             'string',
             'array<array-key, mixed>',
-            'array|string',
+            'array<array-key, mixed>|string',
+        ];
+        yield 'persisted unknown elements are not narrowed by a later list' => [
+            'array<array-key, mixed>',
+            'list<\\stdClass>',
+            'array<array-key, mixed>',
+        ];
+        yield 'persisted unknown elements survive an empty observation' => [
+            'array<array-key, mixed>',
+            'array',
+            'array<array-key, mixed>',
         ];
     }
 

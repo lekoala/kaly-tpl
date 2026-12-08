@@ -26,9 +26,11 @@ Only templates under roots the engine may write are ever touched:
   Explicit roots follow the same longest-match, resolved-file rule: a broad root still excludes its `vendor/`
   subtrees, while a root pointing inside `vendor/` is an explicit choice and permits its own templates.
 - Read-only or unwritable files are skipped quietly: a docblock refresh never breaks an otherwise valid render.
-  Writes are atomic (temporary file in the same directory, renamed over the template, permissions preserved);
-  if the file was modified concurrently since it was read, the refresh is abandoned instead of overwriting the
-  concurrent edit. When managed docblocks are disabled, rendering does no docblock work at all.
+  Writes are atomic (temporary file in the same directory, renamed over the template, permissions preserved).
+  If the file was modified concurrently since it was read, the refresh is abandoned instead of overwriting the
+  concurrent edit — this check is best effort, not a transactional guarantee, and once the rename has happened
+  the file is never restored over, so later edits are always the developer's. When managed docblocks are
+  disabled, rendering does no docblock work at all.
 
 Because the default roots come from the engine instance itself, an application that builds its own `ViewEngine`
 (the documented way to point it at a module `templates/` directory) gets the same behaviour as the default
@@ -75,8 +77,10 @@ stay distinct in the merger:
 - An **empty** array carries no element information: it never erases or confirms a previously inferred or
   written precise type — `list<Post>` survives a render with `$posts = []` unchanged.
 - A **heterogeneous** collection (more than 4 distinct element types) reports unknown elements. Unknown elements
-  must not silently confirm an earlier refined type: the variable widens to plain `array` (non-collection union
-  members such as `null` are kept; a written plain `iterable` already covers the observation).
+  must not silently confirm an earlier refined type: the variable becomes `array<array-key, mixed>`, persisted
+  as such — never collapsed to bare `array`, which would lose the distinction and let a later homogeneous
+  render narrow it back to a refined form (non-collection union members such as `null` are kept; a written
+  plain `iterable` already covers the observation).
 
 A list is not an arbitrary integer-keyed array in the merger either: `list<T>` does not cover an observed
 `array<int, T>`, while a written `int` key (including `T[]`) does cover a sequential list observation. Nested

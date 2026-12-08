@@ -50,17 +50,23 @@ final class DocblockTypeMerger
             if ($type === CollectionDocblockType::UNKNOWN_ELEMENTS) {
                 // A non-empty collection of unknown elements carries information an
                 // empty array does not: it must not silently confirm a previously
-                // inferred refined form. Widen refined collection members to `array`;
-                // a plain `iterable` already covers this observation, and non-collection
-                // members (e.g. `null`) are kept.
+                // inferred refined form. The unknown form itself is persisted (never
+                // collapsed to bare `array`), so a later homogeneous observation
+                // cannot narrow it back. A plain `iterable` already covers this
+                // observation; non-collection members (e.g. `null`) are kept.
                 $remaining = [];
                 foreach ($existingTypes as $existingType) {
-                    if ($existingType === 'iterable' || CollectionDocblockType::elementType($existingType) === null) {
+                    if (
+                        $existingType === 'iterable'
+                        || $existingType !== 'array' && CollectionDocblockType::elementType($existingType) === null
+                    ) {
                         $remaining[$existingType] = true;
                     }
                 }
                 $existingTypes = array_keys($remaining);
-                $types = array_key_exists('iterable', $remaining) ? $remaining : ['array' => true] + $remaining;
+                $types = array_key_exists('iterable', $remaining)
+                    ? $remaining
+                    : [CollectionDocblockType::UNKNOWN_ELEMENTS => true] + $remaining;
                 continue;
             }
 
@@ -189,6 +195,13 @@ final class DocblockTypeMerger
             && ($inferred === 'iterable' || CollectionDocblockType::elementType($inferred) !== null)
         ) {
             return true;
+        }
+
+        // A persisted unknown-elements form covers every collection observation:
+        // heterogeneity was already observed, so a later homogeneous (or empty)
+        // collection must not narrow it back to a refined form.
+        if ($written === CollectionDocblockType::UNKNOWN_ELEMENTS) {
+            return $inferred === 'array' || CollectionDocblockType::elementType($inferred) !== null;
         }
 
         // Generic collection forms refine an observation only when the written key

@@ -75,7 +75,13 @@ final readonly class TemplateDocblocker
             return false;
         }
 
-        $contents = file_get_contents($file);
+        try {
+            $contents = file_get_contents($file);
+        } catch (\ErrorException) {
+            // An application error handler may convert the read warning into an
+            // exception; an unreadable template is an expected I/O failure here.
+            return false;
+        }
         if ($contents === false) {
             return false;
         }
@@ -95,21 +101,34 @@ final readonly class TemplateDocblocker
     /**
      * Replace the template without exposing a partially written file: write a
      * temporary file in the same directory, preserve the original permissions,
-     * verify the destination has not been modified since it was read (a concurrent
-     * edit wins over the docblock refresh), then rename over it — atomic on POSIX
-     * and on Windows. Any failure removes the temporary file and leaves the
-     * original template untouched; a failed post-rename verification attempts to
-     * restore the original contents.
+     * check the destination has not been modified since it was read, then rename
+     * over it — atomic on POSIX and on Windows.
+     *
+     * Concurrent-modification detection is best effort, not a transaction: the
+     * check and the rename are not atomic together, so an edit landing exactly
+     * between them can still be overwritten. Once the rename succeeds the
+     * destination is never touched again — in particular the original contents
+     * are never restored over it, because anything written after the rename
+     * (e.g. a developer edit) belongs to the developer. Any failure before the
+     * rename removes the temporary file and leaves the template untouched.
+     *
+     * Expected I/O failures also arrive as `\ErrorException` when an application
+     * error handler converts warnings to exceptions; only those are caught here,
+     * scoped to the filesystem calls, so programming errors still surface.
      */
     private function writeAtomically(string $file, string $original, string $newContents): bool
     {
-        $temp = tempnam(dirname($file), '.kaly-tpl-');
-        if ($temp === false) {
-            return false;
-        }
+        $temp = null;
 
         try {
-            if (file_put_contents($temp, $newContents, LOCK_EX) === false) {
+            $temp = tempnam(dirname($file), '.kaly-tpl-');
+            // tempnam() may fall back to the system temporary directory; a
+            // cross-directory rename would not be atomic, so refuse it.
+            if ($temp === false || realpath(dirname($temp)) !== realpath(dirname($file))) {
+                return false;
+            }
+
+            if (file_put_contents($temp, $newContents, LOCK_EX) !== strlen($newContents)) {
                 return false;
             }
 
@@ -123,20 +142,20 @@ final readonly class TemplateDocblocker
             }
             $temp = null;
 
-            if (file_get_contents($file) !== $newContents) {
-                file_put_contents($file, $original, LOCK_EX);
-
-                return false;
-            }
-
             if (function_exists('opcache_invalidate')) {
                 opcache_invalidate($file, true);
             }
 
             return true;
+        } catch (\ErrorException) {
+            return false;
         } finally {
-            if ($temp !== null && file_exists($temp)) {
-                unlink($temp);
+            if (is_string($temp) && file_exists($temp)) {
+                try {
+                    unlink($temp);
+                } catch (\ErrorException) {
+                    // @mago-expect lint:no-empty-catch-clause -- best-effort temp cleanup; the refresh already failed.
+                }
             }
         }
     }
