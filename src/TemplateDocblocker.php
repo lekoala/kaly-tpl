@@ -16,6 +16,15 @@ namespace Kaly\Tpl;
  * writes are reported by returning false instead of throwing, so a docblock refresh
  * never breaks an otherwise valid render.
  *
+ * Ownership inside a managed block belongs to the generator. Hand edits are
+ * preserved where the merger recognizes them — a more precise written type, a
+ * description, or an unrecognized line — but an undocumented type-only edit is
+ * indistinguishable from generated output: it may be widened by a later
+ * observation, and for a conditional (shared/global) variable its line may be
+ * pruned once the template stops referencing the variable. Full manual control
+ * means a standalone docblock without the marker (see the class-level opt-out
+ * above); nothing there is ever synchronized.
+ *
  * Header extraction, merging and root checks branch over the managed/manual/absent
  * header forms, so the class-level cyclomatic complexity is inherently above the
  * generic threshold.
@@ -40,7 +49,7 @@ final readonly class TemplateDocblocker
         private DocblockTypeMerger $merger = new DocblockTypeMerger(),
         ?array $allowedRoots = null,
     ) {
-        $this->allowedRoots = $allowedRoots === null ? null : $this->normalizeRoots($allowedRoots);
+        $this->allowedRoots = $allowedRoots === null ? null : TemplatePathGuard::normalizeRoots($allowedRoots);
     }
 
     /** @param list<string>|null $allowedRoots */
@@ -62,13 +71,13 @@ final readonly class TemplateDocblocker
      */
     public function update(string $file, array $data, array $conditionalNames = []): bool
     {
-        if (!$this->isAllowed($file) || !is_writable($file)) {
+        if (!$this->isAllowed($file) || !is_readable($file) || !is_writable($file) || !is_writable(dirname($file))) {
             return false;
         }
 
         $contents = file_get_contents($file);
         if ($contents === false) {
-            throw new \RuntimeException(sprintf('Unable to read template "%s".', $file));
+            return false;
         }
 
         $referenced = TemplateVariableScanner::referencedVariables($contents);
@@ -80,15 +89,56 @@ final readonly class TemplateDocblocker
             return false;
         }
 
-        if (file_put_contents($file, $newContents, LOCK_EX) === false) {
+        return $this->writeAtomically($file, $contents, $newContents);
+    }
+
+    /**
+     * Replace the template without exposing a partially written file: write a
+     * temporary file in the same directory, preserve the original permissions,
+     * verify the destination has not been modified since it was read (a concurrent
+     * edit wins over the docblock refresh), then rename over it — atomic on POSIX
+     * and on Windows. Any failure removes the temporary file and leaves the
+     * original template untouched; a failed post-rename verification attempts to
+     * restore the original contents.
+     */
+    private function writeAtomically(string $file, string $original, string $newContents): bool
+    {
+        $temp = tempnam(dirname($file), '.kaly-tpl-');
+        if ($temp === false) {
             return false;
         }
 
-        if (function_exists('opcache_invalidate')) {
-            opcache_invalidate($file, true);
-        }
+        try {
+            if (file_put_contents($temp, $newContents, LOCK_EX) === false) {
+                return false;
+            }
 
-        return true;
+            $perms = fileperms($file);
+            if ($perms !== false) {
+                chmod($temp, $perms & 0o777);
+            }
+
+            if (file_get_contents($file) !== $original || !rename($temp, $file)) {
+                return false;
+            }
+            $temp = null;
+
+            if (file_get_contents($file) !== $newContents) {
+                file_put_contents($file, $original, LOCK_EX);
+
+                return false;
+            }
+
+            if (function_exists('opcache_invalidate')) {
+                opcache_invalidate($file, true);
+            }
+
+            return true;
+        } finally {
+            if ($temp !== null && file_exists($temp)) {
+                unlink($temp);
+            }
+        }
     }
 
     /**
@@ -267,46 +317,22 @@ final readonly class TemplateDocblocker
         return $merged;
     }
 
-    /**
-     * @param list<string> $roots
-     * @return list<string>
-     */
-    private function normalizeRoots(array $roots): array
-    {
-        $normalized = [];
-        foreach ($roots as $root) {
-            $real = realpath($root);
-            if ($real !== false && is_dir($real)) {
-                $normalized[] = rtrim($real, DIRECTORY_SEPARATOR);
-            }
-        }
-
-        return $normalized;
-    }
-
     private function isAllowed(string $file): bool
     {
         if ($this->allowedRoots === null) {
             return true;
         }
 
-        $real = realpath($file);
-        if ($real === false) {
+        $root = TemplatePathGuard::matchingRoot($file, $this->allowedRoots);
+        if ($root === null) {
             return false;
         }
 
-        foreach ($this->allowedRoots as $root) {
-            $prefix = $root . DIRECTORY_SEPARATOR;
-            $matches = DIRECTORY_SEPARATOR === '\\'
-                ? strcasecmp(substr($real, 0, strlen($prefix)), $prefix) === 0
-                : str_starts_with($real, $prefix);
-
-            if ($matches || strcasecmp($real, $root) === 0) {
-                return true;
-            }
-        }
-
-        return false;
+        // Even under an explicitly permitted broad root, files in a vendored
+        // subtree below it are not rewritten. A root that itself points inside
+        // `vendor/` is an explicit choice and contains no such segment relative
+        // to itself.
+        return !TemplatePathGuard::hasVendorSegment(TemplatePathGuard::relativeToRoot($file, $root));
     }
 
     /**

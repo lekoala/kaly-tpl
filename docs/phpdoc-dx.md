@@ -17,11 +17,18 @@ keep `debug()` for template freshness.
 Only templates under roots the engine may write are ever touched:
 
 - By default, the permitted roots are the paths registered on the engine (`__construct`, `addPath()`,
-  `prependPath()`, `appendPath()`), recomputed per render — paths inside a `vendor/` directory are excluded, so
-  vendor templates are never rewritten unless you explicitly permit them.
+  `prependPath()`, `appendPath()`), recomputed per render. The check runs on the **resolved file**, not just its
+  root: a registered root inside `vendor/`, and any `vendor/` segment in the file's path relative to its root
+  (e.g. a vendored subtree below a broad application root), are excluded — vendor templates are never rewritten
+  unless you explicitly permit them.
 - Pass explicit roots to permit an exact set instead: `$view->autoDocblock(allowedRoots: [$viewsDir])`. An empty
   list permits nothing (generation stays enabled but writes nothing), which is the safe posture for production.
+  Explicit roots follow the same longest-match, resolved-file rule: a broad root still excludes its `vendor/`
+  subtrees, while a root pointing inside `vendor/` is an explicit choice and permits its own templates.
 - Read-only or unwritable files are skipped quietly: a docblock refresh never breaks an otherwise valid render.
+  Writes are atomic (temporary file in the same directory, renamed over the template, permissions preserved);
+  if the file was modified concurrently since it was read, the refresh is abandoned instead of overwriting the
+  concurrent edit. When managed docblocks are disabled, rendering does no docblock work at all.
 
 Because the default roots come from the engine instance itself, an application that builds its own `ViewEngine`
 (the documented way to point it at a module `templates/` directory) gets the same behaviour as the default
@@ -60,11 +67,20 @@ Runtime inference is intentionally a bootstrap, not a schema. Common homogeneous
 ```
 
 Lists are distinguished from associative arrays (`array_is_list`, string/int key types, and mixed keys falling
-back to `array<array-key, …>`). Inference runs on every render while generation is enabled, so the inspection is
-bounded: at most 20 elements are examined, and an empty, oversized or too heterogeneous (more than 4 distinct
-element types) collection conservatively stays plain `array` instead of guessing. Nested collections stay
-shallow (`list<array>`). An empty array observed later never erases a previously inferred or written precise
-type — `list<Post>` survives a render with `$posts = []`.
+back to `array<array-key, …>`). Inference runs on every render while generation is enabled and inspects *every*
+element — ordinary paginated collections are the common case, and the full scan is cheap (measured: ~0.2 ms for
+5,000 objects, ~3 ms for 20,000 strings, with object types inferred once per distinct class). Two observations
+stay distinct in the merger:
+
+- An **empty** array carries no element information: it never erases or confirms a previously inferred or
+  written precise type — `list<Post>` survives a render with `$posts = []` unchanged.
+- A **heterogeneous** collection (more than 4 distinct element types) reports unknown elements. Unknown elements
+  must not silently confirm an earlier refined type: the variable widens to plain `array` (non-collection union
+  members such as `null` are kept; a written plain `iterable` already covers the observation).
+
+A list is not an arbitrary integer-keyed array in the merger either: `list<T>` does not cover an observed
+`array<int, T>`, while a written `int` key (including `T[]`) does cover a sequential list observation. Nested
+collections stay shallow (`list<array>`).
 
 Refine shapes manually in the managed block when the shape matters, and later synchronization passes keep those
 refinements over broader observations:
@@ -137,6 +153,14 @@ Existing manual docblocks without `@kaly-template` are not rewritten. If such a 
 `$v` makes static analyzers report a redundant declaration. To migrate that template, add `@kaly-template` to
 its existing header and keep its precise `@var` lines there. If a manual docblock does not declare `$v`, a
 separate managed block is added alongside it.
+
+Inside a managed block, `@var` lines are owned by the generator. Hand edits survive where the merger recognizes
+them — a more precise written type, a description on the line, or a line it does not parse — but there is a
+documented limitation: an undocumented type-only edit is indistinguishable from generated output. It may be
+widened by a later incompatible observation, and for a shared/global variable its line may be pruned once the
+template stops referencing the variable (a description on the line protects it, as described above).
+For full manual control, keep a standalone docblock without the marker — or with the `$v` opt-out — which is
+never synchronized.
 
 For explicit control:
 

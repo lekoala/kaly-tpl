@@ -7,10 +7,9 @@ namespace Kaly\Tpl;
 /**
  * Best-effort runtime value to PHPDoc type inference for template docblocks.
  *
- * Collection inference is deliberately shallow and bounded (see
- * {@see CollectionDocblockType}): every inspected element contributes to the result,
- * and anything beyond the bound (or too heterogeneous to describe honestly) falls
- * back to plain `array` rather than a guessed type.
+ * Collection inference is deliberately shallow (see {@see CollectionDocblockType}):
+ * every element contributes to the result, and a collection too heterogeneous to
+ * describe honestly reports unknown elements rather than a guessed type.
  */
 final class DocblockTypeInferrer
 {

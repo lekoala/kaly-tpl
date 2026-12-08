@@ -47,6 +47,23 @@ final class DocblockTypeMerger
         $observedTypes = CallableDocblockType::normalizeMembers($this->splitUnion($observed ?? ''));
 
         foreach ($observedTypes as $type) {
+            if ($type === CollectionDocblockType::UNKNOWN_ELEMENTS) {
+                // A non-empty collection of unknown elements carries information an
+                // empty array does not: it must not silently confirm a previously
+                // inferred refined form. Widen refined collection members to `array`;
+                // a plain `iterable` already covers this observation, and non-collection
+                // members (e.g. `null`) are kept.
+                $remaining = [];
+                foreach ($existingTypes as $existingType) {
+                    if ($existingType === 'iterable' || CollectionDocblockType::elementType($existingType) === null) {
+                        $remaining[$existingType] = true;
+                    }
+                }
+                $existingTypes = array_keys($remaining);
+                $types = array_key_exists('iterable', $remaining) ? $remaining : ['array' => true] + $remaining;
+                continue;
+            }
+
             [$existingTypes, $types] = CallableDocblockType::replaceBroadTypes($existingTypes, $types, $type);
 
             // A runtime observation is less precise than a written type: compatible manual
@@ -120,7 +137,7 @@ final class DocblockTypeMerger
      */
     private function refines(string $written, string $inferred): bool
     {
-        $written = $this->unwrap($written);
+        $written = CollectionDocblockType::unwrap($written);
         if ($written === $inferred) {
             return true;
         }
@@ -174,9 +191,11 @@ final class DocblockTypeMerger
             return true;
         }
 
-        // Generic collection forms with a compatible element type refine each other:
-        // `string[]`, `list<string>` and `array<array-key, string>` all keep a written
-        // type from being widened (or duplicated) by an inferred form of the same shape.
+        // Generic collection forms refine an observation only when the written key
+        // type covers the observed one: a `list` is not an arbitrary integer-keyed
+        // array, so `list<T>` does not cover `array<int, T>` — but a written `int`
+        // key (including `T[]`) does cover a sequential list, and `array-key`/`mixed`
+        // keys cover everything.
         $writtenElement = CollectionDocblockType::elementType($written);
         $inferredElement = CollectionDocblockType::elementType($inferred);
         if ($writtenElement !== null && $inferredElement !== null) {
@@ -184,37 +203,14 @@ final class DocblockTypeMerger
             [$inferredKey, $inferredValue] = $inferredElement;
 
             $keyCovers =
-                $writtenKey === null
+                $writtenKey === $inferredKey
                 || $writtenKey === 'array-key'
                 || $writtenKey === 'mixed'
-                || $inferredKey === null
-                || $writtenKey === $inferredKey
-                // `array<int, T>` (written) also covers a sequential list of T.
-                || $writtenKey === 'int' && $inferredKey === 'int';
+                || $writtenKey === 'int' && $inferredKey === 'list';
 
             return $keyCovers && $this->refines($writtenValue, $inferredValue);
         }
 
         return false;
-    }
-
-    private function unwrap(string $type): string
-    {
-        while (str_starts_with($type, '(') && str_ends_with($type, ')')) {
-            $depth = 0;
-            foreach (str_split($type) as $index => $char) {
-                $depth += match ($char) {
-                    '(' => 1,
-                    ')' => -1,
-                    default => 0,
-                };
-                if ($depth === 0 && $index < (strlen($type) - 1)) {
-                    return $type;
-                }
-            }
-            $type = trim(substr($type, 1, -1));
-        }
-
-        return $type;
     }
 }

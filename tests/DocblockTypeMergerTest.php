@@ -96,8 +96,63 @@ final class DocblockTypeMergerTest extends TestCase
         ];
     }
 
+    /** @return iterable<string, array{string, string, string}> */
+    public static function collectionTypes(): iterable
+    {
+        yield 'empty array observation does not erase a list' => ['list<\\stdClass>', 'array', 'list<\\stdClass>'];
+        yield 'a list does not cover an arbitrary int-keyed array' => [
+            'list<\\stdClass>',
+            'array<int, \\stdClass>',
+            'list<\\stdClass>|array<int, \\stdClass>',
+        ];
+        yield 'an int-keyed written type covers a list observation' => [
+            'array<int, \\stdClass>',
+            'list<\\stdClass>',
+            'array<int, \\stdClass>',
+        ];
+        yield 'T[] does not cover a string-keyed array' => [
+            'string[]',
+            'array<string, string>',
+            'string[]|array<string, string>',
+        ];
+        yield 'T[] covers a list observation' => ['string[]', 'list<string>', 'string[]'];
+        yield 'unknown elements widen a refined list to array' => [
+            'list<\\stdClass>',
+            'array<array-key, mixed>',
+            'array',
+        ];
+        yield 'unknown elements keep non-collection members' => [
+            'list<\\stdClass>|null',
+            'array<array-key, mixed>',
+            'array|null',
+        ];
+        yield 'unknown elements are covered by a plain iterable' => [
+            'iterable',
+            'array<array-key, mixed>',
+            'iterable',
+        ];
+        yield 'unknown elements without prior type become array' => [
+            'string',
+            'array<array-key, mixed>',
+            'array|string',
+        ];
+    }
+
     #[DataProvider('types')]
     public function testWrittenTypesCoverOnlyCompatibleObservations(
+        string $written,
+        string $observed,
+        string $expected,
+    ): void {
+        $merger = new DocblockTypeMerger();
+        $merged = $merger->merge($written, $observed);
+
+        $this->assertSame($expected, $merged);
+        $this->assertSame($expected, $merger->merge($merged, $observed));
+    }
+
+    #[DataProvider('collectionTypes')]
+    public function testCollectionWrittenTypesCoverOnlyCompatibleObservations(
         string $written,
         string $observed,
         string $expected,

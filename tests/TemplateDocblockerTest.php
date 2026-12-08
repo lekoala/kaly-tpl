@@ -257,6 +257,87 @@ final class TemplateDocblockerTest extends TestCase
         $this->assertFalse($none->update($inside . '/inside.phtml', ['other' => 1]));
     }
 
+    public function testVendorFilesBelowABroadRootAreNeverRewrittenByDefault(): void
+    {
+        $dir = $this->views([
+            'index.phtml' => '<?= $v->e($title) ?>',
+            'vendor/pkg/card.phtml' => '<?= $v->e($title) ?>',
+        ]);
+        $engine = (new ViewEngine($dir))->autoDocblock();
+
+        // The application template under the broad root is rewritten...
+        $engine->render('index', ['title' => 'hi']);
+        $this->assertStringContainsString('@kaly-template', (string) file_get_contents($dir . '/index.phtml'));
+
+        // ...but the resolved vendor file below the same root is not, even though
+        // its registered root is the broad application root.
+        $this->assertSame('hi', (string) $engine->render('vendor/pkg/card', ['title' => 'hi']));
+        $this->assertSame('<?= $v->e($title) ?>', file_get_contents($dir . '/vendor/pkg/card.phtml'));
+    }
+
+    public function testRegisteredVendorRootIsNeverRewrittenByDefault(): void
+    {
+        $dir = $this->views(['vendor/pkg/card.phtml' => '<?= $v->e($title) ?>']);
+        $engine = (new ViewEngine($dir))
+            ->addPath('ven', $dir . '/vendor/pkg')
+            ->autoDocblock();
+
+        $this->assertSame('hi', (string) $engine->render('@ven/card', ['title' => 'hi']));
+        $this->assertSame('<?= $v->e($title) ?>', file_get_contents($dir . '/vendor/pkg/card.phtml'));
+    }
+
+    public function testExplicitRootsStillExcludeVendoredSubtreesUnlessRootPointsInsideVendor(): void
+    {
+        $dir = $this->views([
+            'index.phtml' => 'body',
+            'vendor/pkg/card.phtml' => 'body',
+        ]);
+        $card = $dir . '/vendor/pkg/card.phtml';
+
+        $broad = TemplateDocblocker::syncManaged(allowedRoots: [$dir]);
+        $this->assertFalse($broad->update($card, ['title' => 'Hi']));
+        $this->assertSame('body', file_get_contents($card));
+
+        // Nested roots: the longest match wins, so explicitly permitting the
+        // vendor package root itself allows its templates.
+        $nested = TemplateDocblocker::syncManaged(allowedRoots: [$dir, $dir . '/vendor/pkg']);
+        $this->assertTrue($nested->update($card, ['title' => 'Hi']));
+        $this->assertStringContainsString('@kaly-template', (string) file_get_contents($card));
+    }
+
+    public function testRewriteLeavesNoTemporaryFileBehind(): void
+    {
+        $dir = $this->views(['index.phtml' => 'body']);
+        $file = $dir . '/index.phtml';
+
+        $this->assertTrue(TemplateDocblocker::syncManaged()->update($file, ['title' => 'Hi']));
+        $leftovers = glob($dir . '/.kaly-tpl-*');
+        $this->assertSame([], $leftovers === false ? [] : $leftovers);
+    }
+
+    public function testRewritePreservesFilePermissions(): void
+    {
+        if (\PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Windows does not expose POSIX permission bits.');
+        }
+
+        $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';
+        chmod($file, 0o640);
+
+        $this->assertTrue(TemplateDocblocker::syncManaged()->update($file, ['title' => 'Hi']));
+        $this->assertSame(0o640, fileperms($file) & 0o777);
+    }
+
+    public function testLargeCollectionIsDocumentedWithItsElementType(): void
+    {
+        $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';
+        $posts = array_map(fn(int $i): \stdClass => new \stdClass(), range(1, 100));
+
+        TemplateDocblocker::syncManaged()->update($file, ['posts' => $posts]);
+
+        $this->assertStringContainsString(" * @var list<\\stdClass> \$posts\n", (string) file_get_contents($file));
+    }
+
     public function testReadOnlyTemplatesAreLeftAloneWithoutThrowing(): void
     {
         $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';

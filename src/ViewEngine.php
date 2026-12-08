@@ -311,7 +311,10 @@ final class ViewEngine
         $context->enterTemplate($template);
 
         try {
-            $explicitNames = array_map(strval(...), array_keys($data));
+            // Collecting explicit names is docblock-only work: when managed
+            // docblocks are disabled (the production default) rendering pays
+            // nothing beyond the null check below.
+            $explicitNames = $this->docblocker === null ? [] : array_map(strval(...), array_keys($data));
             $data = $this->prepareData($data, $runtime, $context);
 
             if ($this->docblocker !== null) {
@@ -333,8 +336,10 @@ final class ViewEngine
     /**
      * Refresh the managed docblock for one template, if any.
      *
-     * Docblock generation is a development aid: any failure here (unreadable or
-     * read-only file, unwritable root) must not break an otherwise valid render.
+     * The docblocker reports expected I/O failures (unreadable, read-only,
+     * unwritable, concurrently modified) by returning false, so no exception
+     * handling is needed here — unexpected programming errors must surface, not
+     * be hidden behind a catch-all.
      *
      * @param array<string, mixed> $data prepared render data
      * @param list<string> $explicitNames names passed explicitly for this template
@@ -344,7 +349,7 @@ final class ViewEngine
     {
         assert($this->docblocker !== null);
 
-        if ($this->docblockRootsAreDynamic && !$this->isInPermittedRoot($file)) {
+        if ($this->docblockRootsAreDynamic && !$this->isInDynamicRoot($file)) {
             return;
         }
 
@@ -356,39 +361,24 @@ final class ViewEngine
             ...array_keys($context->sharedData()),
         ], $explicitNames));
 
-        try {
-            $this->docblocker->update($file, $data, array_map(strval(...), $conditional));
-        } catch (\Throwable) {
-            // @mago-expect lint:no-empty-catch-clause -- a docblock refresh must never break rendering.
-        }
+        $this->docblocker->update($file, $data, array_map(strval(...), $conditional));
     }
 
-    private function isInPermittedRoot(string $file): bool
+    /**
+     * Whether the resolved file may be rewritten under the dynamic default roots:
+     * inside a registered root, where neither the matched root nor the file's path
+     * relative to it passes through a `vendor/` segment. Checking the resolved
+     * file (not just its root) also covers vendor subtrees below a broad
+     * application root.
+     */
+    private function isInDynamicRoot(string $file): bool
     {
-        foreach ($this->locator->roots() as $root) {
-            if ($this->isVendorPath($root)) {
-                continue;
-            }
-
-            $prefix = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-            $matches = DIRECTORY_SEPARATOR === '\\'
-                ? strcasecmp(substr($file, 0, strlen($prefix)), $prefix) === 0
-                : str_starts_with($file, $prefix);
-
-            if ($matches) {
-                return true;
-            }
+        $root = TemplatePathGuard::matchingRoot($file, $this->locator->roots());
+        if ($root === null || TemplatePathGuard::hasVendorSegment($root)) {
+            return false;
         }
 
-        return false;
-    }
-
-    private function isVendorPath(string $path): bool
-    {
-        $segments = preg_split('#[\\\\/]+#', $path);
-        $segments = $segments === false ? [] : $segments;
-
-        return in_array('vendor', array_map('strtolower', $segments), true);
+        return !TemplatePathGuard::hasVendorSegment(TemplatePathGuard::relativeToRoot($file, $root));
     }
 
     /**

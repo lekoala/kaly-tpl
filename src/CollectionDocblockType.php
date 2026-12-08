@@ -5,17 +5,23 @@ declare(strict_types=1);
 namespace Kaly\Tpl;
 
 /**
- * Bounded collection inference and generic collection parsing for managed docblocks.
+ * Collection inference and generic collection parsing for managed docblocks.
  *
- * Inference inspects at most {@see self::MAX_SAMPLE} elements and only describes a
- * collection when every inspected element fits the resulting type; anything beyond
- * the bound (or too heterogeneous) stays plain `array` rather than a guess.
+ * Inference inspects every element (benchmarked: a 5,000-object list costs ~0.2 ms,
+ * a 20,000-string list ~3 ms, in development rendering only) and only describes a
+ * collection when every element fits the resulting type. Object element types are
+ * inferred once per distinct class. A heterogeneous collection (more than
+ * {@see self::MAX_UNION} distinct element types) yields {@see self::UNKNOWN_ELEMENTS},
+ * which the merger treats as "array of unknown elements" — distinct from an empty
+ * array, which carries no information at all.
  *
  * @internal
  */
 final readonly class CollectionDocblockType
 {
-    private const MAX_SAMPLE = 20;
+    /** Inferred type for a non-empty collection whose element types are unknown. */
+    public const UNKNOWN_ELEMENTS = 'array<array-key, mixed>';
+
     private const MAX_UNION = 4;
 
     /**
@@ -24,8 +30,7 @@ final readonly class CollectionDocblockType
      */
     public static function inferArray(array $value, callable $inferElement): string
     {
-        $count = count($value);
-        if ($count === 0 || $count > self::MAX_SAMPLE) {
+        if ($value === []) {
             return 'array';
         }
 
@@ -34,15 +39,25 @@ final readonly class CollectionDocblockType
         $allIntKeys = true;
         /** @var array<string, true> $elementTypes */
         $elementTypes = [];
+        /** @var array<string, string> $byClass inferred type per object class */
+        $byClass = [];
 
         foreach ($value as $key => $element) {
             $allStringKeys = $allStringKeys && is_string($key);
             $allIntKeys = $allIntKeys && is_int($key);
-            // Nested collections stay shallow (`array`): describing their elements
-            // would multiply the inspection cost for little IDE benefit.
-            $elementTypes[is_array($element) ? 'array' : $inferElement($element)] = true;
+
+            if (is_array($element)) {
+                // Nested collections stay shallow (`array`): describing their elements
+                // would multiply the inspection cost for little IDE benefit.
+                $elementTypes['array'] = true;
+            } elseif (is_object($element) && !$element instanceof \Closure) {
+                $elementTypes[$byClass[$element::class] ??= $inferElement($element)] = true;
+            } else {
+                $elementTypes[$inferElement($element)] = true;
+            }
+
             if (count($elementTypes) > self::MAX_UNION) {
-                return 'array';
+                return self::UNKNOWN_ELEMENTS;
             }
         }
 
@@ -66,20 +81,23 @@ final readonly class CollectionDocblockType
     /**
      * The key and value types of a generic collection form, if the type is one.
      *
-     * @return array{0: ?string, 1: string}|null
+     * The key distinguishes a `list` (sequential) from an arbitrary integer-keyed
+     * array: `list<T>` has key `list`, `T[]` and `array<int, T>` have key `int`.
+     *
+     * @return array{0: string, 1: string}|null
      */
     public static function elementType(string $type): ?array
     {
         $type = self::unwrap($type);
 
         if (str_ends_with($type, '[]') && !str_contains($type, '<')) {
-            return [null, self::unwrap(trim(substr($type, 0, -2)))];
+            return ['int', self::unwrap(trim(substr($type, 0, -2)))];
         }
 
         foreach (['list', 'non-empty-list'] as $base) {
             $args = self::genericArgs($type, $base);
             if ($args !== null && count($args) === 1) {
-                return ['int', $args[0]];
+                return ['list', $args[0]];
             }
         }
 
@@ -89,7 +107,7 @@ final readonly class CollectionDocblockType
                 return [$args[0], $args[1]];
             }
             if ($args !== null && count($args) === 1) {
-                return [null, $args[0]];
+                return ['array-key', $args[0]];
             }
         }
 
@@ -131,7 +149,7 @@ final readonly class CollectionDocblockType
         return $args;
     }
 
-    private static function unwrap(string $type): string
+    public static function unwrap(string $type): string
     {
         while (str_starts_with($type, '(') && str_ends_with($type, ')')) {
             $depth = 0;

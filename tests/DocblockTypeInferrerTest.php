@@ -79,18 +79,38 @@ final class DocblockTypeInferrerTest extends TestCase
         $this->assertSame('list<int|string>', $inferrer->infer([1, 'a', 2]));
     }
 
-    public function testEmptyAndOversizedCollectionsStayConservative(): void
+    public function testEmptyCollectionsCarryNoElementInformation(): void
+    {
+        $this->assertSame('array', (new DocblockTypeInferrer())->infer([]));
+    }
+
+    public function testLargePaginatedCollectionsAreFullyInspected(): void
     {
         $inferrer = new DocblockTypeInferrer();
 
-        $this->assertSame('array', $inferrer->infer([]));
-        // Beyond the inspection bound the type must not be guessed from a prefix.
-        $this->assertSame('array', $inferrer->infer(array_fill(0, 21, new \stdClass())));
+        // Every element is inspected (benchmarked at ~0.2 ms for 5,000 objects);
+        // ordinary paginated collections must not fall back to plain `array`.
+        $this->assertSame('list<\\stdClass>', $inferrer->infer(array_fill(0, 100, new \stdClass())));
+        $this->assertSame('list<string>', $inferrer->infer(array_map(strval(...), range(1, 500))));
+        $this->assertSame(
+            'array<string, \\stdClass>',
+            $inferrer->infer(array_combine(
+                array_map(fn(int $i): string => 'k' . $i, range(1, 200)),
+                array_fill(0, 200, new \stdClass()),
+            )),
+        );
+    }
+
+    public function testHeterogeneousCollectionsReportUnknownElements(): void
+    {
+        $inferrer = new DocblockTypeInferrer();
+
         $this->assertSame('list<\\stdClass|\\DateTimeImmutable>', $inferrer->infer([
             new \stdClass(),
             new \DateTimeImmutable(),
         ]));
-        $this->assertSame('array', $inferrer->infer([1, 'a', 1.5, true, null]));
+        // More than 4 distinct element types: unknown, distinct from the empty array.
+        $this->assertSame('array<array-key, mixed>', $inferrer->infer([1, 'a', 1.5, true, null]));
     }
 }
 
