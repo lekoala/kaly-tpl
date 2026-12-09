@@ -57,4 +57,4 @@ an uncatchable memory exhaustion fatal error.
 ## Debug-only template headers
 
 The include chain is derived from the templates the engine actually resolved at runtime. It needs no debug mode. The
-managed PHPDoc headers described in [Template PHPDoc DX](phpdoc-dx.md) are unrelated and only run in debug mode.
+managed PHPDoc headers described in [Template PHPDoc DX](phpdoc-dx.md) are unrelated and run only when explicitly enabled.

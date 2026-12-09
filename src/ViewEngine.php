@@ -20,6 +20,13 @@ final class ViewEngine
     private TemplateLocator $locator;
     private bool $debug = false;
     private ?TemplateDocblocker $docblocker = null;
+
+    /**
+     * When true, `autoDocblock()` was enabled without explicit roots: the permitted
+     * roots are then the engine's currently registered paths (minus vendor paths),
+     * recomputed on every render so later `addPath()` calls are honoured.
+     */
+    private bool $docblockRootsAreDynamic = false;
     private Escaper $escaper;
     private ValueFormatter $formatter;
     private bool $customFormatter = false;
@@ -44,15 +51,45 @@ final class ViewEngine
         return $this;
     }
 
-    public function autoDocblock(bool $enabled = true): self
+    /**
+     * Enable (or disable) managed template PHPDoc generation.
+     *
+     * This is the only switch needed: enabling it is an explicit opt-in to rewriting
+     * template sources, so it does not silently depend on `debug()`. Debug mode
+     * alone does not identify a writable local development environment (and is not
+     * required here); keep it for fresh template resolution and error detail.
+     *
+     * By default only templates under this engine's registered paths are rewritten,
+     * and registered paths inside a `vendor/` directory are excluded so vendor
+     * templates are never modified unless explicitly permitted. Pass
+     * `$allowedRoots` to permit an exact set of roots instead (an empty list
+     * permits none; it still counts as enabled, just never writes).
+     *
+     * @param list<string>|null $allowedRoots
+     */
+    public function autoDocblock(bool $enabled = true, ?array $allowedRoots = null): self
     {
-        $this->docblocker = $enabled ? TemplateDocblocker::syncManaged() : null;
+        if (!$enabled) {
+            $this->docblocker = null;
+            $this->docblockRootsAreDynamic = false;
+            return $this;
+        }
+
+        if ($allowedRoots === null) {
+            $this->docblocker = TemplateDocblocker::syncManaged();
+            $this->docblockRootsAreDynamic = true;
+        } else {
+            $this->docblocker = TemplateDocblocker::syncManaged(allowedRoots: $allowedRoots);
+            $this->docblockRootsAreDynamic = false;
+        }
+
         return $this;
     }
 
     public function docblocks(?TemplateDocblocker $docblocker): self
     {
         $this->docblocker = $docblocker;
+        $this->docblockRootsAreDynamic = false;
         return $this;
     }
 
@@ -274,10 +311,14 @@ final class ViewEngine
         $context->enterTemplate($template);
 
         try {
+            // Collecting explicit names is docblock-only work: when managed
+            // docblocks are disabled (the production default) rendering pays
+            // nothing beyond the null check below.
+            $explicitNames = $this->docblocker === null ? [] : array_map(strval(...), array_keys($data));
             $data = $this->prepareData($data, $runtime, $context);
 
-            if ($this->debug && $this->docblocker !== null) {
-                $this->docblocker->update($file, $data);
+            if ($this->docblocker !== null) {
+                $this->updateDocblock($file, $data, $explicitNames, $context);
             }
 
             $snapshot = clone $context;
@@ -290,6 +331,54 @@ final class ViewEngine
         } finally {
             $context->leaveTemplate();
         }
+    }
+
+    /**
+     * Refresh the managed docblock for one template, if any.
+     *
+     * The docblocker reports expected I/O failures (unreadable, read-only,
+     * unwritable, concurrently modified) by returning false, so no exception
+     * handling is needed here — unexpected programming errors must surface, not
+     * be hidden behind a catch-all.
+     *
+     * @param array<string, mixed> $data prepared render data
+     * @param list<string> $explicitNames names passed explicitly for this template
+     *                                    (page data, layout data, `each()`/`inc()` data)
+     */
+    private function updateDocblock(string $file, array $data, array $explicitNames, RenderContext $context): void
+    {
+        assert($this->docblocker !== null);
+
+        if ($this->docblockRootsAreDynamic && !$this->isInDynamicRoot($file)) {
+            return;
+        }
+
+        // Globals and shared data are documented only when the template references
+        // them; explicitly passed variables are always documented. Explicit data
+        // wins over a global of the same name, so it is never conditional.
+        $conditional = array_values(array_diff([
+            ...array_keys($this->globals),
+            ...array_keys($context->sharedData()),
+        ], $explicitNames));
+
+        $this->docblocker->update($file, $data, array_map(strval(...), $conditional));
+    }
+
+    /**
+     * Whether the resolved file may be rewritten under the dynamic default roots:
+     * inside a registered root, where neither the matched root nor the file's path
+     * relative to it passes through a `vendor/` segment. Checking the resolved
+     * file (not just its root) also covers vendor subtrees below a broad
+     * application root.
+     */
+    private function isInDynamicRoot(string $file): bool
+    {
+        $root = TemplatePathGuard::matchingRoot($file, $this->locator->roots());
+        if ($root === null || TemplatePathGuard::hasVendorSegment($root)) {
+            return false;
+        }
+
+        return !TemplatePathGuard::hasVendorSegment(TemplatePathGuard::relativeToRoot($file, $root));
     }
 
     /**

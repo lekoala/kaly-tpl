@@ -9,6 +9,12 @@ namespace Kaly\Tpl;
  *
  * A runtime observation is less precise than a written type, so it widens a type with
  * new members but never degrades a more precise one (`list<User>` stays, `array` is dropped).
+ *
+ * Refinement branches over unions, intersections, nullables, callables and generic
+ * collection forms, so the class-level cyclomatic complexity is inherently above the
+ * generic threshold.
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class DocblockTypeMerger
 {
@@ -41,6 +47,29 @@ final class DocblockTypeMerger
         $observedTypes = CallableDocblockType::normalizeMembers($this->splitUnion($observed ?? ''));
 
         foreach ($observedTypes as $type) {
+            if ($type === CollectionDocblockType::UNKNOWN_ELEMENTS) {
+                // A non-empty collection of unknown elements carries information an
+                // empty array does not: it must not silently confirm a previously
+                // inferred refined form. The unknown form itself is persisted (never
+                // collapsed to bare `array`), so a later homogeneous observation
+                // cannot narrow it back. A plain `iterable` already covers this
+                // observation; non-collection members (e.g. `null`) are kept.
+                $remaining = [];
+                foreach ($existingTypes as $existingType) {
+                    if (
+                        $existingType === 'iterable'
+                        || $existingType !== 'array' && CollectionDocblockType::elementType($existingType) === null
+                    ) {
+                        $remaining[$existingType] = true;
+                    }
+                }
+                $existingTypes = array_keys($remaining);
+                $types = array_key_exists('iterable', $remaining)
+                    ? $remaining
+                    : [CollectionDocblockType::UNKNOWN_ELEMENTS => true] + $remaining;
+                continue;
+            }
+
             [$existingTypes, $types] = CallableDocblockType::replaceBroadTypes($existingTypes, $types, $type);
 
             // A runtime observation is less precise than a written type: compatible manual
@@ -56,6 +85,19 @@ final class DocblockTypeMerger
 
         if (count($types) > 1) {
             unset($types['mixed']);
+
+            // A refined collection form makes a bare `array` member redundant
+            // (`array|list<User>` should collapse to `list<User>`), and an empty-array
+            // observation (`array`) never erases it: refines() above already drops
+            // such observations when a precise written form is present.
+            if (array_key_exists('array', $types)) {
+                foreach (array_keys($types) as $type) {
+                    if ($type !== 'array' && CollectionDocblockType::elementType($type) !== null) {
+                        unset($types['array']);
+                        break;
+                    }
+                }
+            }
         }
 
         $members = array_keys($types);
@@ -101,7 +143,7 @@ final class DocblockTypeMerger
      */
     private function refines(string $written, string $inferred): bool
     {
-        $written = $this->unwrap($written);
+        $written = CollectionDocblockType::unwrap($written);
         if ($written === $inferred) {
             return true;
         }
@@ -146,26 +188,42 @@ final class DocblockTypeMerger
             }
         }
 
-        return false;
-    }
-
-    private function unwrap(string $type): string
-    {
-        while (str_starts_with($type, '(') && str_ends_with($type, ')')) {
-            $depth = 0;
-            foreach (str_split($type) as $index => $char) {
-                $depth += match ($char) {
-                    '(' => 1,
-                    ')' => -1,
-                    default => 0,
-                };
-                if ($depth === 0 && $index < (strlen($type) - 1)) {
-                    return $type;
-                }
-            }
-            $type = trim(substr($type, 1, -1));
+        // A plain written `iterable` covers every iterable observation, including
+        // refined array forms inferred from a runtime list.
+        if (
+            $written === 'iterable'
+            && ($inferred === 'iterable' || CollectionDocblockType::elementType($inferred) !== null)
+        ) {
+            return true;
         }
 
-        return $type;
+        // A persisted unknown-elements form covers every collection observation:
+        // heterogeneity was already observed, so a later homogeneous (or empty)
+        // collection must not narrow it back to a refined form.
+        if ($written === CollectionDocblockType::UNKNOWN_ELEMENTS) {
+            return $inferred === 'array' || CollectionDocblockType::elementType($inferred) !== null;
+        }
+
+        // Generic collection forms refine an observation only when the written key
+        // type covers the observed one: a `list` is not an arbitrary integer-keyed
+        // array, so `list<T>` does not cover `array<int, T>` — but a written `int`
+        // key (including `T[]`) does cover a sequential list, and `array-key`/`mixed`
+        // keys cover everything.
+        $writtenElement = CollectionDocblockType::elementType($written);
+        $inferredElement = CollectionDocblockType::elementType($inferred);
+        if ($writtenElement !== null && $inferredElement !== null) {
+            [$writtenKey, $writtenValue] = $writtenElement;
+            [$inferredKey, $inferredValue] = $inferredElement;
+
+            $keyCovers =
+                $writtenKey === $inferredKey
+                || $writtenKey === 'array-key'
+                || $writtenKey === 'mixed'
+                || $writtenKey === 'int' && $inferredKey === 'list';
+
+            return $keyCovers && $this->refines($writtenValue, $inferredValue);
+        }
+
+        return false;
     }
 }

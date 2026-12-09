@@ -4,10 +4,38 @@ Templates are native PHP, so PHPDoc gives IDE completion and type navigation wit
 plugin. In development, Kaly Tpl can create or update a managed PHPDoc header based on observed render data:
 
 ```php
-$view
-    ->debug(true)
-    ->autoDocblock(true);
+$view->autoDocblock();
 ```
+
+`autoDocblock()` is the only switch needed. Enabling managed docblocks is an explicit opt-in to rewriting template
+sources, so it deliberately does **not** also require `debug()`: the two settings answer different questions
+(fresh template resolution and error detail vs. writing generated headers), and requiring both made
+`autoDocblock()` fail silently. Conversely, `debug()` alone enables nothing here — debug mode does not by itself
+mean "this process may rewrite source files". Disable generation with `autoDocblock(false)` or `docblocks(null)`;
+keep `debug()` for template freshness.
+
+Only templates under roots the engine may write are ever touched:
+
+- By default, the permitted roots are the paths registered on the engine (`__construct`, `addPath()`,
+  `prependPath()`, `appendPath()`), recomputed per render. The check runs on the **resolved file**, not just its
+  root: a registered root inside `vendor/`, and any `vendor/` segment in the file's path relative to its root
+  (e.g. a vendored subtree below a broad application root), are excluded — vendor templates are never rewritten
+  unless you explicitly permit them.
+- Pass explicit roots to permit an exact set instead: `$view->autoDocblock(allowedRoots: [$viewsDir])`. An empty
+  list permits nothing (generation stays enabled but writes nothing), which is the safe posture for production.
+  Explicit roots follow the same longest-match, resolved-file rule: a broad root still excludes its `vendor/`
+  subtrees, while a root pointing inside `vendor/` is an explicit choice and permits its own templates.
+- Read-only or unwritable files are skipped quietly: a docblock refresh never breaks an otherwise valid render.
+  Writes are atomic (temporary file in the same directory, renamed over the template, permissions preserved).
+  If the file was modified concurrently since it was read, the refresh is abandoned instead of overwriting the
+  concurrent edit — this check is best effort, not a transactional guarantee, and once the rename has happened
+  the file is never restored over, so later edits are always the developer's. When managed docblocks are
+  disabled, rendering does no docblock work at all.
+
+Because the default roots come from the engine instance itself, an application that builds its own `ViewEngine`
+(the documented way to point it at a module `templates/` directory) gets the same behaviour as the default
+renderer, with no second switch to discover. Calling `autoDocblock()` after registering paths is not required:
+the roots are resolved when each template renders.
 
 Managed blocks are marked with `@kaly-template`:
 
@@ -31,8 +59,35 @@ parenthesized unions/intersections and callable signatures are preserved when th
 Use fully qualified class names in managed blocks: the merger does not resolve template namespaces or `use` aliases, so
 `User` and `\App\Domain\User` remain distinct. Guessing from a short name could hide a genuinely different observed class.
 
-Runtime inference is intentionally a bootstrap, not a schema. Arrays and generators remain `array` and `iterable`; refine
-them manually in the managed block when the shape matters:
+Runtime inference is intentionally a bootstrap, not a schema. Common homogeneous collections are inferred from
+*every* inspected element — never from the first element alone:
+
+```php
+/** @var list<\App\Domain\Post> $posts */
+/** @var array<string, \App\Domain\Post> $postsBySlug */
+/** @var list<string> $tags */
+```
+
+Lists are distinguished from associative arrays (`array_is_list`, string/int key types, and mixed keys falling
+back to `array<array-key, …>`). Inference runs on every render while generation is enabled and inspects *every*
+element — ordinary paginated collections are the common case, and the full scan is cheap (measured: ~0.2 ms for
+5,000 objects, ~3 ms for 20,000 strings, with object types inferred once per distinct class). Two observations
+stay distinct in the merger:
+
+- An **empty** array carries no element information: it never erases or confirms a previously inferred or
+  written precise type — `list<Post>` survives a render with `$posts = []` unchanged.
+- A **heterogeneous** collection (more than 4 distinct element types) reports unknown elements. Unknown elements
+  must not silently confirm an earlier refined type: the variable becomes `array<array-key, mixed>`, persisted
+  as such — never collapsed to bare `array`, which would lose the distinction and let a later homogeneous
+  render narrow it back to a refined form (non-collection union members such as `null` are kept; a written
+  plain `iterable` already covers the observation).
+
+A list is not an arbitrary integer-keyed array in the merger either: `list<T>` does not cover an observed
+`array<int, T>`, while a written `int` key (including `T[]`) does cover a sequential list observation. Nested
+collections stay shallow (`list<array>`).
+
+Refine shapes manually in the managed block when the shape matters, and later synchronization passes keep those
+refinements over broader observations:
 
 ```php
 /**
@@ -43,7 +98,44 @@ them manually in the managed block when the shape matters:
  */
 ```
 
-Those refinements are kept by later synchronization passes.
+## Observation is not a contract
+
+Managed PHPDocs describe observed template inputs; they cannot establish the complete contract of every future
+invocation. Three concepts stay distinct:
+
+- **Observed types accumulate.** A variable seen as `string` in one render and `null` in another becomes
+  `string|null`; a variable seen once keeps that type even if a later render omits it.
+- **Absence is not nullability.** A variable that is absent from a render is not rewritten to `type|null`. If a
+  layout parameter is optional, make the default explicit where it belongs — pass a default from the controller
+  or layout data, or read it defensively in the template (`$title ?? 'Default'`). Reading an absent variable
+  without `??` still fails with a clear `Undefined variable` error; that error is intentional.
+- **No cross-render database.** Observations live only in the managed docblock itself. There is no observation
+  store and no template schema to keep in sync.
+- **Analyzers cannot see absence either.** With `@var string $title` in the header, an analyzer may flag a
+  defensive `$title ?? 'Default'` as redundant. That is the known cost of representing observed types only:
+  prefer passing the default explicitly, accept the hint, or refine the line manually if optionality is part of
+  the template's real contract.
+
+Treat the generated header as a development aid that improves over time as representative renders exercise the
+template — not as the template's contract.
+
+## Shared and global variables stay quiet until used
+
+Globals (`addGlobal()`) and per-render `sharedData` (where frameworks pass request capabilities such as URLs,
+translators or CSRF helpers) would otherwise document every capability in every template, including against
+unused ones. Instead:
+
+- `$v` is always documented: it is the discovery surface of the template engine.
+- Variables passed explicitly for a template — page data, layout data, `inc()` data and `each()` items — are
+  always documented.
+- Shared and global variables are documented only when the template source actually references them, detected
+  with the PHP tokenizer (`T_VARIABLE` tokens in PHP code, not comments, single-quoted strings, or the docblock
+  header itself). When a template stops referencing one, its stale annotation is removed on the next sync —
+  unless the line carries a hand-written description, in which case it is treated as manually authored and kept.
+- Runtime availability is unchanged: filtering only affects the generated header, never what a template can use.
+
+The complete list of capabilities an application provides remains discoverable where it is registered
+(`addGlobal()` calls and the `sharedData` passed to `render()`), not in every template header.
 
 Callable comparison is deliberately structural rather than a complete PHPDoc type engine. Identical signatures and
 compatible manual refinements are kept; incompatible observations are accumulated as parenthesized union members such as
@@ -61,9 +153,18 @@ part of a union so both analyzers interpret the intended precedence.
 ## Existing manual docblocks
 
 Existing manual docblocks without `@kaly-template` are not rewritten. If such a docblock already declares
-`@var \Kaly\Tpl\HtmlView $v`, no separate managed block is added because duplicating `$v` makes static analyzers report a
-redundant declaration. To migrate that template, add `@kaly-template` to its existing header and keep its precise `@var`
-lines there. If a manual docblock does not declare `$v`, a separate managed block is added alongside it.
+`@var \Kaly\Tpl\HtmlView $v`, that is an explicit opt-out: no managed block is added either, because duplicating
+`$v` makes static analyzers report a redundant declaration. To migrate that template, add `@kaly-template` to
+its existing header and keep its precise `@var` lines there. If a manual docblock does not declare `$v`, a
+separate managed block is added alongside it.
+
+Inside a managed block, `@var` lines are owned by the generator. Hand edits survive where the merger recognizes
+them — a more precise written type, a description on the line, or a line it does not parse — but there is a
+documented limitation: an undocumented type-only edit is indistinguishable from generated output. It may be
+widened by a later incompatible observation, and for a shared/global variable its line may be pruned once the
+template stops referencing the variable (a description on the line protects it, as described above).
+For full manual control, keep a standalone docblock without the marker — or with the `$v` opt-out — which is
+never synchronized.
 
 For explicit control:
 
@@ -74,14 +175,15 @@ $view->docblocks(null);
 ```
 
 - `ensureOnly()` creates the managed block when missing but never rewrites an existing one.
-- `syncManaged()` keeps it up to date on every debug render.
+- `syncManaged()` keeps it up to date on every render while generation is enabled.
 - `null` disables the feature.
+
+Both factories accept the same optional `allowedRoots:` list as `autoDocblock()`; without it, a docblocker used
+directly is unrestricted (see the `TemplateDocblocker` constructor).
 
 The header is injected inside the existing `<?php` block, before `declare(strict_types=1)`, so strict-types templates stay
 executable.
 After a rewrite, the template's OPcache entry is invalidated so the next include sees the updated file.
-
-This feature writes to template files and is only run when debug mode is enabled.
 
 ## Static analyzer configuration
 
@@ -129,9 +231,7 @@ use Kaly\Tpl\TemplateDocblocker;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 $view = require __DIR__ . '/view.php';
-$view
-    ->debug(true)
-    ->docblocks(TemplateDocblocker::syncManaged());
+$view->docblocks(TemplateDocblocker::syncManaged());
 
 $url = static fn(string $page, array $params = []): string => '/' . $page;
 

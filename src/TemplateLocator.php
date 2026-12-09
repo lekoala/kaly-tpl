@@ -130,7 +130,7 @@ final class TemplateLocator
                 continue;
             }
 
-            if (!$this->isWithinRoot($real, $root)) {
+            if (!TemplatePathGuard::isWithinRoot($real, $root)) {
                 throw new \RuntimeException(sprintf('View "%s" resolves outside of its namespace.', $template));
             }
 
@@ -150,6 +150,25 @@ final class TemplateLocator
             $template,
             implode('", "', $files),
         ));
+    }
+
+    /**
+     * Every registered template root, in registration order.
+     *
+     * @return list<string>
+     */
+    public function roots(): array
+    {
+        $roots = [];
+        foreach ($this->paths as $paths) {
+            foreach ($paths as $path) {
+                if (!in_array($path, $roots, true)) {
+                    $roots[] = $path;
+                }
+            }
+        }
+
+        return $roots;
     }
 
     /**
@@ -174,13 +193,5 @@ final class TemplateLocator
         }
 
         return ['', $template];
-    }
-
-    private function isWithinRoot(string $file, string $root): bool
-    {
-        $root = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-        $prefix = substr($file, 0, strlen($root));
-
-        return DIRECTORY_SEPARATOR === '\\' ? strcasecmp($prefix, $root) === 0 : $prefix === $root;
     }
 }

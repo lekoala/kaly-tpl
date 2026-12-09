@@ -8,61 +8,165 @@ namespace Kaly\Tpl;
  * Adds or updates managed template docblocks in development.
  *
  * Only docblocks marked with `@kaly-template` are synchronized. Manual docblocks
- * without the marker are left untouched.
+ * without the marker are left untouched, and a hand-written
+ * `@var \Kaly\Tpl\HtmlView $v` without the marker opts the template out entirely.
+ *
+ * Source modification can be restricted to explicit template roots: when allowed
+ * roots are given, files outside them are never written. Read-only files and failed
+ * writes are reported by returning false instead of throwing, so a docblock refresh
+ * never breaks an otherwise valid render.
+ *
+ * Ownership inside a managed block belongs to the generator. Hand edits are
+ * preserved where the merger recognizes them — a more precise written type, a
+ * description, or an unrecognized line — but an undocumented type-only edit is
+ * indistinguishable from generated output: it may be widened by a later
+ * observation, and for a conditional (shared/global) variable its line may be
+ * pruned once the template stops referencing the variable. Full manual control
+ * means a standalone docblock without the marker (see the class-level opt-out
+ * above); nothing there is ever synchronized.
+ *
+ * Header extraction, merging and root checks branch over the managed/manual/absent
+ * header forms, so the class-level cyclomatic complexity is inherently above the
+ * generic threshold.
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final readonly class TemplateDocblocker
 {
     private const MARKER = '@kaly-template';
 
+    /** @var list<string>|null */
+    private ?array $allowedRoots;
+
+    /**
+     * @param list<string>|null $allowedRoots template roots that may be rewritten;
+     *                                        null (default) allows any file, an empty
+     *                                        list allows none
+     */
     public function __construct(
         private DocblockTypeInferrer $inferrer = new DocblockTypeInferrer(),
         private bool $syncManagedBlocks = true,
         private DocblockTypeMerger $merger = new DocblockTypeMerger(),
-    ) {}
-
-    public static function ensureOnly(): self
-    {
-        return new self(syncManagedBlocks: false);
+        ?array $allowedRoots = null,
+    ) {
+        $this->allowedRoots = $allowedRoots === null ? null : TemplatePathGuard::normalizeRoots($allowedRoots);
     }
 
-    public static function syncManaged(): self
+    /** @param list<string>|null $allowedRoots */
+    public static function ensureOnly(?array $allowedRoots = null): self
     {
-        return new self(syncManagedBlocks: true);
+        return new self(syncManagedBlocks: false, allowedRoots: $allowedRoots);
+    }
+
+    /** @param list<string>|null $allowedRoots */
+    public static function syncManaged(?array $allowedRoots = null): self
+    {
+        return new self(syncManagedBlocks: true, allowedRoots: $allowedRoots);
     }
 
     /**
      * @param array<string, mixed> $data
+     * @param list<string> $conditionalNames shared/global variables documented only
+     *                                       when the template source references them
      */
-    public function update(string $file, array $data): bool
+    public function update(string $file, array $data, array $conditionalNames = []): bool
     {
-        $contents = file_get_contents($file);
-        if ($contents === false) {
-            throw new \RuntimeException(sprintf('Unable to read template "%s".', $file));
+        if (!$this->isAllowed($file) || !is_readable($file) || !is_writable($file) || !is_writable(dirname($file))) {
+            return false;
         }
 
-        $vars = $this->variablesFromData($data);
-        $newContents = $this->replaceOrPrepend($contents, $vars);
+        try {
+            $contents = file_get_contents($file);
+        } catch (\ErrorException) {
+            // An application error handler may convert the read warning into an
+            // exception; an unreadable template is an expected I/O failure here.
+            return false;
+        }
+        if ($contents === false) {
+            return false;
+        }
+
+        $referenced = TemplateVariableScanner::referencedVariables($contents);
+        $conditional = array_fill_keys($conditionalNames, true);
+        $vars = $this->variablesFromData($data, $conditional, $referenced);
+        $newContents = $this->replaceOrPrepend($contents, $vars, $conditional, $referenced);
 
         if ($newContents === $contents) {
             return false;
         }
 
-        if (file_put_contents($file, $newContents, LOCK_EX) === false) {
-            throw new \RuntimeException(sprintf('Unable to write template "%s".', $file));
-        }
+        return $this->writeAtomically($file, $contents, $newContents);
+    }
 
-        if (function_exists('opcache_invalidate')) {
-            opcache_invalidate($file, true);
-        }
+    /**
+     * Replace the template without exposing a partially written file: write a
+     * temporary file in the same directory, preserve the original permissions,
+     * check the destination has not been modified since it was read, then rename
+     * over it — atomic on POSIX and on Windows.
+     *
+     * Concurrent-modification detection is best effort, not a transaction: the
+     * check and the rename are not atomic together, so an edit landing exactly
+     * between them can still be overwritten. Once the rename succeeds the
+     * destination is never touched again — in particular the original contents
+     * are never restored over it, because anything written after the rename
+     * (e.g. a developer edit) belongs to the developer. Any failure before the
+     * rename removes the temporary file and leaves the template untouched.
+     *
+     * Expected I/O failures also arrive as `\ErrorException` when an application
+     * error handler converts warnings to exceptions; only those are caught here,
+     * scoped to the filesystem calls, so programming errors still surface.
+     */
+    private function writeAtomically(string $file, string $original, string $newContents): bool
+    {
+        $temp = null;
 
-        return true;
+        try {
+            $temp = tempnam(dirname($file), '.kaly-tpl-');
+            // tempnam() may fall back to the system temporary directory; a
+            // cross-directory rename would not be atomic, so refuse it.
+            if ($temp === false || realpath(dirname($temp)) !== realpath(dirname($file))) {
+                return false;
+            }
+
+            if (file_put_contents($temp, $newContents, LOCK_EX) !== strlen($newContents)) {
+                return false;
+            }
+
+            $perms = fileperms($file);
+            if ($perms !== false) {
+                chmod($temp, $perms & 0o777);
+            }
+
+            if (file_get_contents($file) !== $original || !rename($temp, $file)) {
+                return false;
+            }
+            $temp = null;
+
+            if (function_exists('opcache_invalidate')) {
+                opcache_invalidate($file, true);
+            }
+
+            return true;
+        } catch (\ErrorException) {
+            return false;
+        } finally {
+            if (is_string($temp) && file_exists($temp)) {
+                try {
+                    unlink($temp);
+                } catch (\ErrorException) {
+                    // @mago-expect lint:no-empty-catch-clause -- best-effort temp cleanup; the refresh already failed.
+                }
+            }
+        }
     }
 
     /**
      * @param array<string, mixed> $data
+     * @param array<string, true> $conditional
+     * @param array<string, true> $referenced
      * @return array<string, string>
      */
-    private function variablesFromData(array $data): array
+    private function variablesFromData(array $data, array $conditional, array $referenced): array
     {
         $vars = ['v' => '\\' . HtmlView::class];
 
@@ -72,14 +176,22 @@ final readonly class TemplateDocblocker
                 continue;
             }
 
+            if (array_key_exists($name, $conditional) && !array_key_exists($name, $referenced)) {
+                continue;
+            }
+
             $vars[$name] = $this->inferrer->infer($value);
         }
 
         return $vars;
     }
 
-    /** @param array<string, string> $vars */
-    private function replaceOrPrepend(string $contents, array $vars): string
+    /**
+     * @param array<string, string> $vars
+     * @param array<string, true> $conditional
+     * @param array<string, true> $referenced
+     */
+    private function replaceOrPrepend(string $contents, array $vars, array $conditional, array $referenced): string
     {
         if ($this->hasViewRuntimeDocblock($contents) && !str_contains($contents, self::MARKER)) {
             return $contents;
@@ -93,7 +205,7 @@ final readonly class TemplateDocblocker
             }
 
             [$existing, $descriptions, $otherLines] = $this->parseDocblock($managed);
-            $merged = $this->mergeVariables($existing, $vars);
+            $merged = $this->mergeVariables($existing, $vars, $conditional, $referenced, $descriptions);
 
             return $this->composeHeader(
                 $this->stripManagedHeader($contents),
@@ -188,10 +300,18 @@ final readonly class TemplateDocblocker
     /**
      * @param array<string, string> $existing
      * @param array<string, string> $observed
+     * @param array<string, true> $conditional
+     * @param array<string, true> $referenced
+     * @param array<string, string> $descriptions
      * @return array<string, string>
      */
-    private function mergeVariables(array $existing, array $observed): array
-    {
+    private function mergeVariables(
+        array $existing,
+        array $observed,
+        array $conditional,
+        array $referenced,
+        array $descriptions = [],
+    ): array {
         $merged = ['v' => '\\' . HtmlView::class];
 
         foreach ([...array_keys($existing), ...array_keys($observed)] as $name) {
@@ -199,10 +319,39 @@ final readonly class TemplateDocblocker
                 continue;
             }
 
+            // Stale shared/global annotations are dropped once the template stops
+            // referencing the variable. A line carrying a hand-written description
+            // counts as manually authored and is never pruned silently.
+            if (
+                array_key_exists($name, $conditional)
+                && !array_key_exists($name, $referenced)
+                && !array_key_exists($name, $descriptions)
+            ) {
+                continue;
+            }
+
             $merged[$name] = $this->merger->merge($existing[$name] ?? null, $observed[$name] ?? null);
         }
 
         return $merged;
+    }
+
+    private function isAllowed(string $file): bool
+    {
+        if ($this->allowedRoots === null) {
+            return true;
+        }
+
+        $root = TemplatePathGuard::matchingRoot($file, $this->allowedRoots);
+        if ($root === null) {
+            return false;
+        }
+
+        // Even under an explicitly permitted broad root, files in a vendored
+        // subtree below it are not rewritten. A root that itself points inside
+        // `vendor/` is an explicit choice and contains no such segment relative
+        // to itself.
+        return !TemplatePathGuard::hasVendorSegment(TemplatePathGuard::relativeToRoot($file, $root));
     }
 
     /**
