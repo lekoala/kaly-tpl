@@ -206,6 +206,10 @@ extensions = ["php", "phtml"]
 With that configuration, a docblock is sufficient for Mago 1.62: `Html`, `Stringable` and values returned by `$v` can be
 echoed without a `(string)` cast.
 
+For the optional escaped-output lint rule and a complete Mago worker configuration, use
+[`lekoala/kaly-mago`](https://github.com/lekoala/kaly-mago). It is a development-time analyzer integration, not a runtime
+dependency of kaly-tpl.
+
 PHPStan can also scan templates when its file extensions are configured. It resolves classes through Composer autoload as
 usual:
 

@@ -93,6 +93,7 @@ layouts) should see.
 - [Namespaced paths](docs/namespaces.md) — multiple view roots and existence checks.
 - [Errors](docs/errors.md) — the template include chain exposed by `ViewException`.
 - [Template PHPDoc DX](docs/phpdoc-dx.md) — development-time managed docblocks.
+- [Kaly Mago](https://github.com/lekoala/kaly-mago) — optional Mago setup and escaped-output lint for templates.
 - [Recipes](docs/recipes.md) — typed application helpers, component/slot patterns, engine lifetime.
 
 ## Development
