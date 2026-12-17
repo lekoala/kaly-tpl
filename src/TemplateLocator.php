@@ -141,7 +141,7 @@ final class TemplateLocator
     /** @return array{?string, list<string>} resolved file, then every candidate path */
     private function findFile(string $template): array
     {
-        [$namespace, $name] = $this->splitName($template);
+        [$namespace, $name] = self::splitName($template);
         if (!array_key_exists($namespace, $this->paths)) {
             throw new ViewUsageException(sprintf('Unknown view namespace "%s".', $namespace));
         }
@@ -205,11 +205,16 @@ final class TemplateLocator
      */
     public function namespaceOf(string $template): string
     {
-        return $this->splitName($template)[0];
+        return self::splitName($template)[0];
     }
 
-    /** @return array{string, string} */
-    private function splitName(string $template): array
+    /**
+     * Split both supported namespace syntaxes into namespace and local template name.
+     *
+     * @internal Kept public for runtime conventions that must not duplicate namespace parsing.
+     * @return array{string, string}
+     */
+    public static function splitName(string $template): array
     {
         if (str_starts_with($template, '@')) {
             $parts = explode('/', substr($template, 1), 2);

@@ -250,22 +250,15 @@ final class TemplateRuntime implements HtmlView
 
     /**
      * Apply the deterministic partial convention while preserving an explicit namespace.
+     * Explicit namespaces are canonicalized to their `@namespace/path` spelling; both
+     * public syntaxes denote the same template.
      *
      * @return array{string, string} conventional template name and variable name
      */
     private function conventionalPartial(string $name): array
     {
-        if (str_starts_with($name, '@')) {
-            $parts = explode('/', substr($name, 1), 2);
-            $localName = $parts[1] ?? '';
-            $template = '@' . $parts[0] . '/partials/' . $localName;
-        } elseif (str_contains($name, '::')) {
-            [$namespace, $localName] = explode('::', $name, 2);
-            $template = $namespace . '::partials/' . $localName;
-        } else {
-            $localName = $name;
-            $template = 'partials/' . $name;
-        }
+        [$namespace, $localName] = TemplateLocator::splitName($name);
+        $template = $namespace === '' ? 'partials/' . $localName : '@' . $namespace . '/partials/' . $localName;
 
         $normalizedName = str_replace('\\', '/', $localName);
         $separator = strrpos($normalizedName, '/');

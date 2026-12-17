@@ -72,7 +72,8 @@ interface HtmlView
     /**
      * Render a collection through its conventional `partials/` template.
      *
-     * `partials($users, 'user')` renders each item through `partials/user` with `$user`.
+     * `partials($users, 'user')` renders each item through `partials/user` with `$user`,
+     * plus the loop-context `$key` and `$loop` variables that `partial()` does not provide.
      * When the collection is empty, `partials/user.empty` is used if it exists.
      *
      * @param iterable<mixed, mixed> $items

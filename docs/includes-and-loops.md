@@ -48,6 +48,11 @@ Extra data is passed to every rendered partial:
 For `partial()`, `data` cannot repeat the conventional variable. For `partials()`, it cannot repeat that variable,
 `key` or `loop`, because the loop sets them for every item.
 
+`key` and `loop` are loop context, not part of the partial convention: `partials()` provides them, while `partial()`
+does not. When the same template is shared by both calls, read them defensively (`isset($loop)`, `$key ?? …`) or keep
+loop-specific markup in a wrapper. Their generated PHPDoc annotations can likewise remain after a collection render
+even though a later direct `partial()` render does not provide them.
+
 The item partial is required when an item must be rendered. Only the `.empty` template is optional: it is resolved
 lazily when the collection is empty, and an absent one renders an empty string. `partials()` uses the same generator
 lookahead and ordered-template resolution as `each()`.
