@@ -12,6 +12,20 @@ final class RenderScopeTest extends TestCase
 {
     use TemporaryViews;
 
+    public function testFailedNameValidationIsNeverReused(): void
+    {
+        $view = new ViewEngine($this->views(['index.phtml' => 'ok']));
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                $view->render('index', sharedData: ['label' => 'ok', 'v' => $attempt]);
+                $this->fail('Reserved variable accepted.');
+            } catch (\InvalidArgumentException $exception) {
+                $this->assertStringContainsString('reserved by the view engine', $exception->getMessage());
+            }
+        }
+    }
+
     public function testSharedDataReachesRootIncludeLayoutAndEach(): void
     {
         $dir = $this->views([

@@ -77,6 +77,10 @@ final class RenderContext
      */
     public function assertNoSharedCollision(array $data, string $message, bool $withChain = false): void
     {
+        if ($this->sharedData === [] || $data === []) {
+            return;
+        }
+
         $names = array_map('strval', array_keys(array_intersect_key($data, $this->sharedData)));
         if ($names === []) {
             return;

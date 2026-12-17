@@ -23,12 +23,22 @@ Kaly Tpl is PHP. When the repeated markup belongs to the current template, use a
 </ul>
 ```
 
-Use `each()` when each item is naturally its own template, or when its loop metadata, recursion, empty-template handling,
-or generator lookahead is useful. A `<li>` is not a component just because it is inside a loop.
+## Reusable lists
+
+For a large list used on several pages, put the entire `<ul>` and `foreach` above in `items/list.phtml`.
+Each page can then render the list with one include.
+
+```php
+<?= $v->inc('items/list', ['items' => $items]) ?>
+```
+
+The list has its own scope and output buffer. All rows share that scope, so a local variable set in one
+iteration can carry over to the next. Use `each()` when you need an isolated template per row, loop metadata,
+recursion, empty-template handling or generator lookahead.
 
 ## Loops
 
-`each()` is the loop equivalent. The item template receives the configured item variable, `key`, and a `Loop` object:
+With `each()`, the item template receives the configured item variable, `key`, and a `Loop` object.
 
 ```php
 <?= $v->each($appointments, 'appointments/card', as: 'appointment') ?>

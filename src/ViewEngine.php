@@ -17,6 +17,9 @@ final class ViewEngine
     /** @var array<string, mixed> */
     private array $globals = [];
 
+    /** @var list<array-key> Only the most recent validated keys, never their values. */
+    private array $lastValidatedNames = [];
+
     private TemplateLocator $locator;
     private bool $debug = false;
     private ?TemplateDocblocker $docblocker = null;
@@ -403,11 +406,19 @@ final class ViewEngine
     /** @param array<array-key, mixed> $data */
     private function assertDataNames(array $data): void
     {
-        foreach (array_keys($data) as $name) {
+        $names = array_keys($data);
+        // Consecutive each() items usually have identical variable names.
+        if ($names === $this->lastValidatedNames) {
+            return;
+        }
+
+        foreach ($names as $name) {
             $name = (string) $name;
             $this->assertDataName($name);
             $this->assertAvailableDataName($name);
         }
+
+        $this->lastValidatedNames = $names;
     }
 
     private function assertDataName(string $name): void

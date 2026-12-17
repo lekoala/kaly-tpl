@@ -23,6 +23,8 @@
 
 ### Changed
 
+- Reuse variable name validation for consecutive templates with identical keys and skip shared data
+  collision checks when either set of variables is empty.
 - **Breaking:** a template rendered in a namespace now resolves its unqualified `layout()`, `inc()` and `each()`
   references in that template's own namespace: `@blog/index` resolves `post` as `@blog/post`, and a reusable
   `@app/layout` resolves `header` as `@app/header`. Explicit `@app/...` and `app::...` references are unchanged,
