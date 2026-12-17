@@ -29,13 +29,14 @@ A template rendered in a namespace resolves its unqualified `layout()`, `inc()`,
 references in that same namespace. The namespace is the one of the template making the call,
 not the namespace of the initial page:
 
-| Calling template | Reference | Resolution |
+| Calling template | Call | Resolution |
 | --- | --- | --- |
-| `@blog/index` | `post` | `@blog/post` |
-| `@blog/index` | `layout` | `@blog/layout` |
-| `@blog/index` | `@app/layout` | `@app/layout` |
-| `@app/layout` | `header` | `@app/header` |
-| `index` | `header` | `header` |
+| `@blog/index` | `inc('post')` or `each($posts, 'post')` | `@blog/post` |
+| `@blog/index` | `partial($post, 'post')` or `partials($posts, 'post')` | `@blog/partials/post` |
+| `@blog/index` | `layout('layout')` | `@blog/layout` |
+| `@blog/index` | `layout('@app/layout')` | `@app/layout` |
+| `@app/layout` | `inc('header')` | `@app/header` |
+| `index` | `inc('header')` | `header` |
 
 This makes a reusable layout or partial keep references to its own namespace when several
 modules use it. There is no fallback to the global namespace for a missing relative reference:

@@ -15,8 +15,10 @@ try {
 }
 ```
 
-The chain includes every resolved template from the top-level view down to the one that failed, across `inc()`,
-`partial()`, `partials()`, `each()` and layout renders.
+The chain includes the resolved templates active when the failure occurs, across `inc()`, `partial()`, `partials()`,
+`each()` and layout renders. For a failure in the page or one of its includes, it runs from the top-level view down to
+the failing template. Layouts render after the page has completed, so a failure inside a layout or one of its partials
+can start at that layout instead: the page is no longer active and is not guaranteed to appear in that chain.
 
 ## What is wrapped
 
