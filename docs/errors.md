@@ -54,7 +54,7 @@ A render nests at most 256 templates through includes and loops. A partial that 
 or through a cycle, fails with a `ViewLogicException` that shows the end of the chain. Without that limit it would end in
 an uncatchable memory exhaustion fatal error.
 
-## Debug-only template headers
+## Generated template headers
 
 The include chain is derived from the templates the engine actually resolved at runtime. It needs no debug mode. The
 managed PHPDoc headers described in [Template PHPDoc DX](phpdoc-dx.md) are unrelated and run only when explicitly enabled.

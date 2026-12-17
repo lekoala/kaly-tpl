@@ -61,12 +61,26 @@ final class DocblockTypeInferrerTest extends TestCase
         $this->assertSame('list<array>', $inferrer->infer([['id' => 1], ['id' => 2]]));
     }
 
-    public function testAssociativeCollectionsAreInferredWithTheirKeyType(): void
+    public function testSmallStringKeyedArraysAreInferredAsShapes(): void
     {
         $inferrer = new DocblockTypeInferrer();
 
-        $this->assertSame('array<string, \\stdClass>', $inferrer->infer(['home' => new \stdClass()]));
-        $this->assertSame('array<string, string>', $inferrer->infer(['a' => 'x', 'b' => 'y']));
+        $this->assertSame('array{home: \\stdClass}', $inferrer->infer(['home' => new \stdClass()]));
+        $this->assertSame('array{a: string, b: string}', $inferrer->infer(['a' => 'x', 'b' => 'y']));
+        $this->assertSame('array{title: string, count: int, active: bool, score: float, note: null}', $inferrer->infer([
+            'title' => 'Hello',
+            'count' => 3,
+            'active' => true,
+            'score' => 1.5,
+            'note' => null,
+        ]));
+    }
+
+    public function testAssociativeCollectionsOutsideTheShapeSubsetKeepTheirKeyType(): void
+    {
+        $inferrer = new DocblockTypeInferrer();
+
+        $this->assertSame('array<string, string>', $inferrer->infer(['not-an-identifier' => 'x']));
         $this->assertSame('array<int, string>', $inferrer->infer([2 => 'x', 5 => 'y']));
         $this->assertSame('array<array-key, string>', $inferrer->infer(['a' => 'x', 1 => 'y']));
     }
@@ -77,6 +91,14 @@ final class DocblockTypeInferrerTest extends TestCase
 
         $this->assertSame('list<\\stdClass|null>', $inferrer->infer([new \stdClass(), null]));
         $this->assertSame('list<int|string>', $inferrer->infer([1, 'a', 2]));
+    }
+
+    public function testCallableMembersStaySeparateInCollectionUnions(): void
+    {
+        $this->assertSame('list<(callable(): string)|int>', (new DocblockTypeInferrer())->infer([
+            static fn(): string => 'x',
+            1,
+        ]));
     }
 
     public function testEmptyCollectionsCarryNoElementInformation(): void

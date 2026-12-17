@@ -9,6 +9,13 @@ use Kaly\Tpl\ViewEngine;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * Integration coverage for generation, merging and filesystem safety. The cases
+ * stay in one fixture-oriented test class, so the generic method-count threshold is
+ * intentionally exceeded.
+ *
+ * @mago-expect lint:too-many-methods
+ */
 final class TemplateDocblockerTest extends TestCase
 {
     use TemporaryViews;
@@ -202,6 +209,34 @@ final class TemplateDocblockerTest extends TestCase
         $this->assertStringContainsString(" * @var array<string, int|string> \$counts\n", $contents);
     }
 
+    public function testAMultiFieldShapeIsPreservedWhenObservedKeysAndValuesMatch(): void
+    {
+        $file = $this->managed(' * @var array{title: string, count: int, active: bool} $card');
+
+        TemplateDocblocker::syncManaged()->update($file, [
+            'card' => ['title' => 'Hello', 'count' => 3, 'active' => true],
+        ]);
+
+        $this->assertStringContainsString(
+            " * @var array{title: string, count: int, active: bool} \$card\n",
+            (string) file_get_contents($file),
+        );
+    }
+
+    public function testAShapeIsNotConfirmedWhenObservedKeysDoNotMatch(): void
+    {
+        $file = $this->managed(' * @var array{title: string} $card');
+
+        TemplateDocblocker::syncManaged()->update($file, [
+            'card' => ['name' => 'Hello'],
+        ]);
+
+        $this->assertStringContainsString(
+            " * @var array{title: string}|array{name: string} \$card\n",
+            (string) file_get_contents($file),
+        );
+    }
+
     public function testConditionalVariablesAreDocumentedOnlyWhenReferenced(): void
     {
         $used = $this->views(['index.phtml' => '<?= $csrfToken ?>']) . '/index.phtml';
@@ -255,6 +290,26 @@ final class TemplateDocblockerTest extends TestCase
 
         $none = TemplateDocblocker::syncManaged(allowedRoots: []);
         $this->assertFalse($none->update($inside . '/inside.phtml', ['other' => 1]));
+    }
+
+    public function testDirectUpdateFollowsASymlinkBeforeReplacingAtomically(): void
+    {
+        if (\PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Windows symlink creation requires additional privileges.');
+        }
+
+        $inside = $this->views(['index.phtml' => 'body']);
+        $outsideDir = $this->views([]);
+        mkdir($outsideDir);
+        $target = $inside . '/index.phtml';
+        $link = $outsideDir . '/link.phtml';
+        $this->assertTrue(symlink($target, $link));
+
+        $blocker = TemplateDocblocker::syncManaged(allowedRoots: [$inside]);
+        $this->assertTrue($blocker->update($link, ['title' => 'Hi']));
+
+        $this->assertTrue(is_link($link));
+        $this->assertStringContainsString('@kaly-template', (string) file_get_contents($target));
     }
 
     public function testVendorFilesBelowABroadRootAreNeverRewrittenByDefault(): void
@@ -323,9 +378,13 @@ final class TemplateDocblockerTest extends TestCase
 
         $file = $this->views(['index.phtml' => 'body']) . '/index.phtml';
         chmod($file, 0o640);
+        $owner = fileowner($file);
+        $group = filegroup($file);
 
         $this->assertTrue(TemplateDocblocker::syncManaged()->update($file, ['title' => 'Hi']));
         $this->assertSame(0o640, fileperms($file) & 0o777);
+        $this->assertSame($owner, fileowner($file));
+        $this->assertSame($group, filegroup($file));
     }
 
     public function testLargeCollectionIsDocumentedWithItsElementType(): void

@@ -23,6 +23,7 @@ final readonly class CollectionDocblockType
     public const UNKNOWN_ELEMENTS = 'array<array-key, mixed>';
 
     private const MAX_UNION = 4;
+    private const MAX_SHAPE_FIELDS = 8;
 
     /**
      * @param array<array-key, mixed> $value
@@ -37,31 +38,43 @@ final readonly class CollectionDocblockType
         $isList = array_is_list($value);
         $allStringKeys = true;
         $allIntKeys = true;
-        /** @var array<string, true> $elementTypes */
-        $elementTypes = [];
+        $simpleShapeKeys = true;
+
+        foreach (array_keys($value) as $key) {
+            $allStringKeys = $allStringKeys && is_string($key);
+            $allIntKeys = $allIntKeys && is_int($key);
+            $simpleShapeKeys =
+                $simpleShapeKeys && is_string($key) && preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $key) === 1;
+        }
+
         /** @var array<string, string> $byClass inferred type per object class */
         $byClass = [];
 
-        foreach ($value as $key => $element) {
-            $allStringKeys = $allStringKeys && is_string($key);
-            $allIntKeys = $allIntKeys && is_int($key);
-
-            if (is_array($element)) {
-                // Nested collections stay shallow (`array`): describing their elements
-                // would multiply the inspection cost for little IDE benefit.
-                $elementTypes['array'] = true;
-            } elseif (is_object($element) && !$element instanceof \Closure) {
-                $elementTypes[$byClass[$element::class] ??= $inferElement($element)] = true;
-            } else {
-                $elementTypes[$inferElement($element)] = true;
+        // Small string-keyed arrays are usually records in template data. Keeping
+        // their keys preserves the information a generic array<string, …> would
+        // erase, while nested values remain deliberately shallow. Larger or
+        // non-identifier keys fall back to the generic collection forms below.
+        if (!$isList && $allStringKeys && $simpleShapeKeys && count($value) <= self::MAX_SHAPE_FIELDS) {
+            $fields = [];
+            foreach ($value as $key => $element) {
+                $fields[] = $key . ': ' . self::inferElementType($element, $inferElement, $byClass);
             }
+
+            return 'array{' . implode(', ', $fields) . '}';
+        }
+
+        /** @var array<string, true> $elementTypes */
+        $elementTypes = [];
+
+        foreach ($value as $element) {
+            $elementTypes[self::inferElementType($element, $inferElement, $byClass)] = true;
 
             if (count($elementTypes) > self::MAX_UNION) {
                 return self::UNKNOWN_ELEMENTS;
             }
         }
 
-        $elementType = implode('|', array_keys($elementTypes));
+        $elementType = CallableDocblockType::formatMembers(array_keys($elementTypes));
 
         if ($isList) {
             return sprintf('list<%s>', $elementType);
@@ -76,6 +89,25 @@ final readonly class CollectionDocblockType
         }
 
         return sprintf('array<array-key, %s>', $elementType);
+    }
+
+    /**
+     * @param callable(mixed): string $inferElement
+     * @param array<string, string> $byClass
+     */
+    private static function inferElementType(mixed $element, callable $inferElement, array &$byClass): string
+    {
+        if (is_array($element)) {
+            // Nested collections stay shallow (`array`): describing their elements
+            // would multiply the inspection cost for little IDE benefit.
+            return 'array';
+        }
+
+        if (is_object($element) && !$element instanceof \Closure) {
+            return $byClass[$element::class] ??= $inferElement($element);
+        }
+
+        return $inferElement($element);
     }
 
     /**
