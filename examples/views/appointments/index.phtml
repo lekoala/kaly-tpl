@@ -52,7 +52,7 @@ $v->title('Rendez-vous');
 <h1><?= $v->e('Rendez-vous') ?></h1>
 
 <section class="cards">
-    <?= $v->each($appointments, 'appointments/card', as: 'appointment', empty: 'appointments/empty') ?>
+    <?= $v->partials($appointments, 'appointment') ?>
 </section>
 
 <?php $v->push('scripts') ?>

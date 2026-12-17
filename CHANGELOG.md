@@ -4,6 +4,11 @@
 
 ### Added
 
+- Conventional partial rendering: `$v->partial($card, 'card')` renders `partials/card` with `$card`, and
+  `$v->partials($cards, 'card')` repeats it with `key` and `loop` metadata. Subdirectories use their basename as the
+  variable name, explicit namespaces are preserved, extra `data:` is supported, and the optional `partials/card.empty`
+  template is resolved only when the collection is empty. Missing item partials still raise an error when needed, while
+  generators, ordered template overrides and managed PHPDoc generation behave as they do for `each()`.
 - Managed template PHPDocs: `ViewEngine::autoDocblock()` no longer requires `debug()` — enabling generation is the
   explicit opt-in to rewriting template sources, and it works on an engine the application builds itself.
   Generation is restricted by default to the engine's registered template roots, checked against the resolved

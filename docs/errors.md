@@ -15,8 +15,8 @@ try {
 }
 ```
 
-The chain includes every resolved template from the top-level view down to the one that failed, across `inc()`, `each()`
-and layout renders.
+The chain includes every resolved template from the top-level view down to the one that failed, across `inc()`,
+`partial()`, `partials()`, `each()` and layout renders.
 
 ## What is wrapped
 
@@ -50,7 +50,7 @@ try {
 
 ## Recursive includes
 
-A render nests at most 256 templates through `inc()` and `each()`. A partial that includes itself, directly
+A render nests at most 256 templates through includes and loops. A partial that includes itself, directly
 or through a cycle, fails with a `ViewLogicException` that shows the end of the chain. Without that limit it would end in
 an uncatchable memory exhaustion fatal error.
 

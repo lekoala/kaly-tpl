@@ -126,8 +126,8 @@ translators or CSRF helpers) would otherwise document every capability in every 
 unused ones. Instead:
 
 - `$v` is always documented: it is the discovery surface of the template engine.
-- Variables passed explicitly for a template — page data, layout data, `inc()` data and `each()` items — are
-  always documented.
+- Variables passed explicitly for a template — page data, layout data, include data and loop items — are
+  always documented. This includes the conventional variable passed by `partial()` or `partials()`.
 - Shared and global variables are documented only when the template source actually references them, detected
   with the PHP tokenizer (`T_VARIABLE` tokens in PHP code, not comments, single-quoted strings, or the docblock
   header itself). When a template stops referencing one, its stale annotation is removed on the next sync —
@@ -245,7 +245,7 @@ $view->render('pages/empty', sharedData: ['url' => $url]);
 ```
 
 This keeps writes out of requests while preserving the engine's real scoping rules: globals, shared data, layouts,
-`content`, `inc()` data, `each()` items, keys and `Loop` objects are observed exactly as they are passed. The fixture list
+`content`, include data, loop items, keys and `Loop` objects are observed exactly as they are passed. The fixture list
 is application-specific because a generic command cannot know how to construct domain objects, request capabilities or
 routes. Exercise empty states and important variants explicitly: runtime generation only sees rendered branches and
 templates.
@@ -266,5 +266,5 @@ TemplateDocblocker::syncManaged()->update($file, [
 ]);
 ```
 
-Direct writes do not discover the extra variables added by `each()` or layouts, so representative renders are the better
-default.
+Direct writes do not discover the extra variables added by `each()`, `partials()` or layouts, so representative renders
+are the better default.

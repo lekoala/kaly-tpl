@@ -102,7 +102,44 @@ final class TemplateLocator
         return $this->resolved[$template] = $this->resolveFile($template);
     }
 
+    /**
+     * Resolve a template when present without turning a missing optional file into an error.
+     * Invalid names, unknown namespaces and containment failures remain errors.
+     */
+    public function find(string $template, bool $fresh = false): ?string
+    {
+        if (!$fresh && array_key_exists($template, $this->resolved)) {
+            return $this->resolved[$template];
+        }
+
+        $file = $this->findFile($template)[0];
+        if ($file !== null && !$fresh) {
+            $this->resolved[$template] = $file;
+        }
+
+        return $file;
+    }
+
     private function resolveFile(string $template): string
+    {
+        [$file, $files] = $this->findFile($template);
+        if ($file !== null) {
+            return $file;
+        }
+
+        if (count($files) === 1) {
+            throw new \RuntimeException(sprintf('View "%s" not found at "%s".', $template, $files[0]));
+        }
+
+        throw new \RuntimeException(sprintf(
+            'View "%s" not found in any registered path ("%s").',
+            $template,
+            implode('", "', $files),
+        ));
+    }
+
+    /** @return array{?string, list<string>} resolved file, then every candidate path */
+    private function findFile(string $template): array
     {
         [$namespace, $name] = $this->splitName($template);
         if (!array_key_exists($namespace, $this->paths)) {
@@ -138,18 +175,10 @@ final class TemplateLocator
                 continue;
             }
 
-            return $real;
+            return [$real, $files];
         }
 
-        if (count($files) === 1) {
-            throw new \RuntimeException(sprintf('View "%s" not found at "%s".', $template, $files[0]));
-        }
-
-        throw new \RuntimeException(sprintf(
-            'View "%s" not found in any registered path ("%s").',
-            $template,
-            implode('", "', $files),
-        ));
+        return [null, $files];
     }
 
     /**

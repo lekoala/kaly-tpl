@@ -173,6 +173,16 @@ final class ViewEngine
     }
 
     /**
+     * @internal Called by TemplateRuntime for optional conventional templates.
+     *
+     * Unlike exists(), containment failures are preserved instead of being treated as absence.
+     */
+    public function resolveIfExists(string $template): ?string
+    {
+        return $this->locator->find($template, fresh: $this->debug);
+    }
+
+    /**
      * @param array<string, mixed> $data
      * @param array<string, mixed> $layoutData
      * @param array<string, mixed> $sharedData

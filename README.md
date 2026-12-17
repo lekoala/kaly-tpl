@@ -11,7 +11,7 @@ Kaly Tpl stays close to PHP while adding the small amount of structure usually m
 - explicit escaping for HTML, attributes, URLs, JSON and attribute bags;
 - layouts, blocks and stacks, with explicit layout data;
 - namespaced template paths, with namespace-relative layouts and includes plus ordered per-file overrides and fallbacks;
-- `each()` with useful loop metadata, including generator lookahead;
+- conventional `partial()` and `partials()` with optional per-type empty states, plus explicit `inc()` and `each()` primitives with useful loop metadata;
 - injectable escaping and value formatting;
 - native IDE completion without a template-language plugin, with optional development-time PHPDoc generation;
 - template include chains attached to render failures.
@@ -53,7 +53,8 @@ Templates use `.phtml` by default:
 views/
   layouts/app.phtml
   appointments/index.phtml
-  appointments/card.phtml
+  partials/appointment.phtml
+  partials/appointment.empty.phtml
 ```
 
 A different extension can be configured when constructing the engine:
@@ -74,9 +75,13 @@ Every template receives a reserved `$v` variable implementing `Kaly\Tpl\HtmlView
     <?= $v->money($appointment->amount) ?>
 </article>
 
-<?= $v->inc('partials/card', ['card' => $card]) ?>
-<?= $v->each($cards, 'partials/card', as: 'card', empty: 'partials/empty') ?>
+<?= $v->partial($appointment, 'appointment') ?>
+<?= $v->partials($appointments, 'appointment') ?>
 ```
+
+`partial()` renders `partials/appointment.phtml` with `$appointment`; `partials()` repeats it for a collection and uses
+`partials/appointment.empty.phtml` only when the collection is empty. The empty template is optional. `inc()` and `each()`
+remain the explicit primitives for non-conventional paths, shared empty templates and advanced loop options.
 
 `$v` and the internal `__kaly*` prefix are reserved and cannot be supplied through render data or globals. Includes are
 isolated: a partial receives only its explicit data, configured globals, the render `sharedData` and `$v`, never arbitrary

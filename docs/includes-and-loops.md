@@ -1,5 +1,59 @@
 # Includes and loops
 
+## Conventional partials
+
+`partial()` and `partials()` are the recommended API for the common case: one template fragment named after the value
+it renders.
+
+```php
+<?= $v->partial($card, 'card') ?>
+<?= $v->partials($cards, 'card') ?>
+```
+
+They use three deterministic conventions:
+
+```text
+partials/card.phtml        receives $card
+partials/card.empty.phtml  optional empty state for partials()
+```
+
+There is no approximate lookup, automatic pluralization, class-name deduction or directory cascade. `inc()` and
+`each()` remain the explicit primitives when a template does not follow this convention or when advanced options are
+needed.
+
+Subdirectories keep the basename as the variable name:
+
+```php
+<?= $v->partials($users, 'admin/user') ?>
+```
+
+This renders `partials/admin/user.phtml` with `$user`, and `partials/admin/user.empty.phtml` when the collection is
+empty and that file exists. Explicit namespaces keep their usual syntax:
+
+```php
+<?= $v->partials($users, '@admin/user') ?>
+<?= $v->partials($users, 'admin::user') ?>
+```
+
+Both render the `partials/user` template in the `admin` namespace. Inside a namespaced template, an unqualified
+conventional partial is resolved in that template's namespace, like `inc()` and `each()` (see
+[Namespaced paths](namespaces.md#relative-references-inside-namespaced-templates)).
+
+Extra data is passed to every rendered partial:
+
+```php
+<?= $v->partials($cards, 'card', data: ['compact' => true]) ?>
+```
+
+For `partial()`, `data` cannot repeat the conventional variable. For `partials()`, it cannot repeat that variable,
+`key` or `loop`, because the loop sets them for every item.
+
+The item partial is required when an item must be rendered. Only the `.empty` template is optional: it is resolved
+lazily when the collection is empty, and an absent one renders an empty string. `partials()` uses the same generator
+lookahead and ordered-template resolution as `each()`.
+
+## Explicit includes
+
 `inc()` renders a partial with an isolated scope:
 
 ```php
@@ -7,17 +61,17 @@
 ```
 
 The partial receives its explicit data, configured globals, the render `sharedData` and `$v`. It does not see the parent
-template's local variables. A partial cannot select a layout. Inside a namespaced template, an unqualified partial name
-is relative to that template's namespace (see
-[Namespaced paths](namespaces.md#relative-references-inside-namespaced-templates)).
+template's local variables. A partial cannot select a layout.
 
 ## Choosing a loop
 
 | When | Use | Scope |
 | --- | --- | --- |
 | The markup belongs to the current template | Native `foreach` | Current template |
+| A single object follows the naming convention | `partial()` | One isolated scope |
+| Collection rows follow the naming convention | `partials()` | One isolated scope per item |
 | Several pages reuse the whole list | `inc()` with a `foreach` inside | One isolated scope per list |
-| Each row is an independent component or needs loop metadata | `each()` | One isolated scope per item |
+| A non-conventional row template or advanced loop options are needed | `each()` | One isolated scope per item |
 
 A `<li>` is not a component just because it is inside a loop.
 
@@ -43,8 +97,8 @@ Each page can then render the list with one include.
 ```
 
 The list has its own scope and output buffer. All rows share that scope, so a local variable set in one
-iteration can carry over to the next. Use `each()` when you need an isolated template per row, loop metadata,
-recursion, empty-template handling or generator lookahead.
+iteration can carry over to the next. Use `partials()` or `each()` when you need an isolated template per row,
+loop metadata, empty-template handling or generator lookahead.
 
 ## How OPcache affects rendering
 
@@ -83,17 +137,13 @@ using its absolute path. A newly written file may take a few seconds to enter th
 
 ## Loops
 
-With `each()`, the item template receives the configured item variable, `key`, and a `Loop` object.
+`partials()` gives the item template its conventional variable, `key`, and a `Loop` object:
 
 ```php
-<?= $v->each($appointments, 'appointments/card', as: 'appointment') ?>
+<?= $v->partials($appointments, 'appointment') ?>
 ```
 
-Name the item variable (`as:`) after what it holds. The default name is `item`, which documents a loop partial
-as `@var … $item`; a domain name such as `as: 'post'` documents `$post` instead and reads better in the generated
-partial header (see [Template PHPDoc DX](phpdoc-dx.md)).
-
-Inside `appointments/card.phtml`:
+Inside `partials/appointment.phtml`:
 
 ```php
 <?php if ($loop->changed('status', $appointment['status'])): ?>
@@ -105,6 +155,16 @@ Inside `appointments/card.phtml`:
     <p><?= $v->datetime($appointment['startsAt']) ?></p>
 </article>
 ```
+
+Use `each()` when the item template path, item variable, empty template or recursion options must be explicit:
+
+```php
+<?= $v->each($appointments, 'appointments/card', as: 'appointment') ?>
+```
+
+Name the item variable (`as:`) after what it holds. The default name is `item`, which documents a loop partial
+as `@var … $item`; a domain name such as `as: 'post'` documents `$post` instead and reads better in the generated
+partial header (see [Template PHPDoc DX](phpdoc-dx.md)).
 
 The short form also accepts `empty` (template rendered when the iterable is empty) and `data` (extra data shared by every
 item template):
@@ -167,5 +227,3 @@ configure the root call once; `nested()` propagates it automatically:
     EachOptions::as('item')->maxDepth(10),
 ) ?>
 ```
-
-
