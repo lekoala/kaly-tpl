@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Kaly\Tpl;
 
 /**
- * Metadata made available to item templates rendered through {@see HtmlView::each()}.
+ * Metadata made available to item templates rendered through {@see HtmlView::each()} or {@see HtmlView::partials()}.
  *
  * `last()` is available even for generators because the renderer reads one item ahead.
  * `length()` is only available for arrays and countable iterables.

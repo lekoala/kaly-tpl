@@ -14,6 +14,9 @@ use Kaly\Time\CivilTimeOfDayInterface;
  *
  * The runtime is mostly a façade: escaping is delegated to {@see Escaper},
  * display formatting to {@see ValueFormatter}, and layout state to {@see RenderContext}.
+ * The method count follows the intentionally grouped template-facing interface.
+ *
+ * @mago-expect lint:too-many-methods
  */
 final class TemplateRuntime implements HtmlView
 {
@@ -115,6 +118,32 @@ final class TemplateRuntime implements HtmlView
         return $this->engine->renderPartial($this->qualifyTemplate($template), $data, $this->context, $this->formatter);
     }
 
+    public function partial(mixed $value, string $name, array $data = []): Html
+    {
+        [$template, $variable] = $this->conventionalPartial($name);
+        if (array_key_exists($variable, $data)) {
+            throw new ViewUsageException(sprintf(
+                'Partial data conflicts with the conventional variable "%s".',
+                $variable,
+            ));
+        }
+
+        return $this->inc($template, [...$data, $variable => $value]);
+    }
+
+    public function partials(iterable $items, string $name, array $data = []): Html
+    {
+        [$template, $variable] = $this->conventionalPartial($name);
+        $template = $this->qualifyTemplate($template);
+        $empty = $template . '.empty';
+
+        return $this->renderEach($items, $template, new EachOptions(as: $variable, data: $data), function () use (
+            $empty,
+        ): ?string {
+            return $this->engine->resolveIfExists($empty) !== null ? $empty : null;
+        });
+    }
+
     public function each(
         iterable $items,
         string $template,
@@ -122,8 +151,19 @@ final class TemplateRuntime implements HtmlView
         ?string $empty = null,
         array $data = [],
     ): Html {
-        $options = $this->eachOptions($as, $empty, $data);
+        return $this->renderEach($items, $template, $this->eachOptions($as, $empty, $data));
+    }
 
+    /**
+     * @param iterable<mixed, mixed> $items
+     * @param null|callable(): ?string $emptyResolver resolved only for an empty collection
+     */
+    private function renderEach(
+        iterable $items,
+        string $template,
+        EachOptions $options,
+        ?callable $emptyResolver = null,
+    ): Html {
         $length = is_countable($items) ? count($items) : null;
         $state = new LoopState();
 
@@ -162,7 +202,8 @@ final class TemplateRuntime implements HtmlView
         }
 
         if (!$hasCurrent) {
-            return $options->empty === null ? new Html('') : $this->inc($options->empty, $options->data);
+            $emptyTemplate = $emptyResolver === null ? $options->empty : $emptyResolver();
+            return $emptyTemplate === null ? new Html('') : $this->inc($emptyTemplate, $options->data);
         }
 
         $html .= $this->inc($template, [
@@ -205,6 +246,32 @@ final class TemplateRuntime implements HtmlView
         }
 
         $this->context->setLayout($this->qualifyTemplate($template), $data);
+    }
+
+    /**
+     * Apply the deterministic partial convention while preserving an explicit namespace.
+     * Explicit namespaces are canonicalized to their `@namespace/path` spelling; both
+     * public syntaxes denote the same template.
+     *
+     * @return array{string, string} conventional template name and variable name
+     */
+    private function conventionalPartial(string $name): array
+    {
+        [$namespace, $localName] = TemplateLocator::splitName($name);
+        $template = $namespace === '' ? 'partials/' . $localName : '@' . $namespace . '/partials/' . $localName;
+
+        $normalizedName = str_replace('\\', '/', $localName);
+        $separator = strrpos($normalizedName, '/');
+        $variable = $separator === false ? $normalizedName : substr($normalizedName, $separator + 1);
+
+        if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $variable)) {
+            throw new ViewUsageException(sprintf('Invalid conventional partial variable name "%s".', $variable));
+        }
+        if ($variable === 'v' || str_starts_with($variable, '__kaly')) {
+            throw new ViewUsageException(sprintf('Conventional partial variable name "%s" is reserved.', $variable));
+        }
+
+        return [$template, $variable];
     }
 
     /**

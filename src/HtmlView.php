@@ -60,6 +60,28 @@ interface HtmlView
     public function inc(string $template, array $data = []): Html;
 
     /**
+     * Render one value through its conventional `partials/` template.
+     *
+     * `partial($user, 'user')` renders `partials/user` with `$user`. Subdirectories and
+     * explicit namespaces keep their usual resolution rules.
+     *
+     * @param array<string, mixed> $data Extra data passed to the partial.
+     */
+    public function partial(mixed $value, string $name, array $data = []): Html;
+
+    /**
+     * Render a collection through its conventional `partials/` template.
+     *
+     * `partials($users, 'user')` renders each item through `partials/user` with `$user`,
+     * plus the loop-context `$key` and `$loop` variables that `partial()` does not provide.
+     * When the collection is empty, `partials/user.empty` is used if it exists.
+     *
+     * @param iterable<mixed, mixed> $items
+     * @param array<string, mixed> $data Extra data passed to every item template and the empty template.
+     */
+    public function partials(iterable $items, string $name, array $data = []): Html;
+
+    /**
      * Render each item through an isolated item template.
      *
      * The common form keeps the template call short:

@@ -102,9 +102,46 @@ final class TemplateLocator
         return $this->resolved[$template] = $this->resolveFile($template);
     }
 
+    /**
+     * Resolve a template when present without turning a missing optional file into an error.
+     * Invalid names, unknown namespaces and containment failures remain errors.
+     */
+    public function find(string $template, bool $fresh = false): ?string
+    {
+        if (!$fresh && array_key_exists($template, $this->resolved)) {
+            return $this->resolved[$template];
+        }
+
+        $file = $this->findFile($template)[0];
+        if ($file !== null && !$fresh) {
+            $this->resolved[$template] = $file;
+        }
+
+        return $file;
+    }
+
     private function resolveFile(string $template): string
     {
-        [$namespace, $name] = $this->splitName($template);
+        [$file, $files] = $this->findFile($template);
+        if ($file !== null) {
+            return $file;
+        }
+
+        if (count($files) === 1) {
+            throw new \RuntimeException(sprintf('View "%s" not found at "%s".', $template, $files[0]));
+        }
+
+        throw new \RuntimeException(sprintf(
+            'View "%s" not found in any registered path ("%s").',
+            $template,
+            implode('", "', $files),
+        ));
+    }
+
+    /** @return array{?string, list<string>} resolved file, then every candidate path */
+    private function findFile(string $template): array
+    {
+        [$namespace, $name] = self::splitName($template);
         if (!array_key_exists($namespace, $this->paths)) {
             throw new ViewUsageException(sprintf('Unknown view namespace "%s".', $namespace));
         }
@@ -138,18 +175,10 @@ final class TemplateLocator
                 continue;
             }
 
-            return $real;
+            return [$real, $files];
         }
 
-        if (count($files) === 1) {
-            throw new \RuntimeException(sprintf('View "%s" not found at "%s".', $template, $files[0]));
-        }
-
-        throw new \RuntimeException(sprintf(
-            'View "%s" not found in any registered path ("%s").',
-            $template,
-            implode('", "', $files),
-        ));
+        return [null, $files];
     }
 
     /**
@@ -176,11 +205,16 @@ final class TemplateLocator
      */
     public function namespaceOf(string $template): string
     {
-        return $this->splitName($template)[0];
+        return self::splitName($template)[0];
     }
 
-    /** @return array{string, string} */
-    private function splitName(string $template): array
+    /**
+     * Split both supported namespace syntaxes into namespace and local template name.
+     *
+     * @internal Kept public for runtime conventions that must not duplicate namespace parsing.
+     * @return array{string, string}
+     */
+    public static function splitName(string $template): array
     {
         if (str_starts_with($template, '@')) {
             $parts = explode('/', substr($template, 1), 2);

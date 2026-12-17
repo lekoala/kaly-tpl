@@ -25,7 +25,7 @@ Resolved templates are constrained to their registered root, including when syml
 
 ## Relative references inside namespaced templates
 
-A template rendered in a namespace resolves its unqualified `layout()`, `inc()` and `each()`
+A template rendered in a namespace resolves its unqualified `layout()`, `inc()`, `partial()`, `partials()` and `each()`
 references in that same namespace. The namespace is the one of the template making the call,
 not the namespace of the initial page:
 
@@ -69,7 +69,7 @@ A lower-priority fallback can be added symmetrically:
 $view->appendPath('admin', $sharedFallbackTemplates);
 ```
 
-The same ordered resolution applies to pages, layouts, partials and `each()` templates, with both `@admin/...` and
+The same ordered resolution applies to pages, layouts, conventional partials and `each()` templates, with both `@admin/...` and
 `admin::...` syntaxes. Paths are normalized and deduplicated. Prepending or appending an already registered path moves it
 to the requested priority instead of duplicating it. Changing the registry invalidates cached resolutions, and calling
 `addPath()` always invalidates them even when the same path is registered again. Debug mode resolves templates on every

@@ -11,9 +11,13 @@ Templates are plain `.phtml` files. Every template receives a reserved `$v` vari
     <?= $v->money($appointment->amount) ?>
 </article>
 
-<?= $v->inc('partials/card', ['card' => $card]) ?>
-<?= $v->each($cards, 'partials/card', as: 'card', empty: 'partials/empty') ?>
+<?= $v->partial($card, 'card') ?>
+<?= $v->partials($cards, 'card') ?>
 ```
+
+The conventional pair renders `partials/card.phtml` with a `$card` variable. For an empty collection, `partials()` uses
+`partials/card.empty.phtml` when it exists. `inc()` and `each()` remain available when the template path or loop options
+must be explicit; see [Includes and loops](includes-and-loops.md).
 
 `$v` and the internal `__kaly*` prefix are reserved and cannot be supplied through render data or globals.
 
@@ -47,7 +51,7 @@ Globals are meant for stable application services and constants, not per-request
 
 - `$data` is passed to the rendered template only.
 - `$layoutData` is passed to the caller-provided `$layout` (see [Layouts](layouts.md#passing-data-to-a-layout)).
-- `$sharedData` is available to the whole render: the page, its includes, its `each()` templates and its layouts.
+- `$sharedData` is available to the whole render: the page, its partials, its loop item templates and its layouts.
 - `$formatter` replaces the engine's configured formatter for this render only (see [Formatting](formatting.md)).
 
 The available scopes are:
@@ -56,8 +60,10 @@ The available scopes are:
 |---|---|
 | `addGlobal()` | every render, every template |
 | `render(..., $data)` | the root template only |
-| `sharedData:` | the whole render (page, includes, `each()`, layouts) |
+| `sharedData:` | the whole render (page, partials, loops, layouts) |
 | `inc(..., $data)` | the included partial only |
+| `partial(..., data: $data)` | that conventional partial only |
+| `partials(..., data: $data)` | every item template and the empty template |
 | `layout(..., $data)` | that layout only |
 
 Use named arguments for `layout`, `layoutData` and `sharedData`:
@@ -68,7 +74,7 @@ $view->render('account/index', ['account' => $account], sharedData: ['url' => $u
 
 Locals override globals: a global is an engine-wide default that a template may specialize. Shared data cannot be
 shadowed: a name present in `sharedData` cannot also be a global, nor be redefined by any template of the same render
-(root `$data`, `inc()` or `layout()` data, the layout `content`, or the `each()` item, `key` and `loop` variables).
+(root `$data`, include/layout data, the layout `content`, or item, `key` and `loop` variables).
 Such a collision throws a `Kaly\Tpl\ViewUsageException` (an `\InvalidArgumentException`) naming the conflicting variables and the template chain:
 
 ```text
