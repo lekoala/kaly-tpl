@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 ### Added
 
@@ -8,15 +8,16 @@
   explicit opt-in to rewriting template sources, and it works on an engine the application builds itself.
   Generation is restricted by default to the engine's registered template roots, checked against the resolved
   file (vendor roots and vendored subtrees below a broad root are excluded), can be pinned with
-  `autoDocblock(allowedRoots: …)`, and read-only templates are skipped without breaking rendering. Rewrites are
-  atomic (same-directory temporary file renamed over the template, permissions preserved); a template modified
-  concurrently since it was read is left alone (best effort, not transactional), and a successful rename is
-  never rolled back over later edits.
+  `autoDocblock(allowedRoots: …)`, and read-only templates are skipped without breaking rendering. Rewrites resolve
+  symlinks first, then replace the target atomically (same-directory temporary file renamed over it), preserving
+  permission bits, owner and group where the platform exposes them. A template modified concurrently since it was
+  read is left alone (best effort, not transactional), and a successful rename is never rolled back over later edits.
 - Collection inference for managed docblocks: homogeneous lists and associative arrays are inferred as
   `list<T>`, `array<string, T>` or `array<int, T>` from every element. Empty arrays carry no information and
   never erase refined types, while heterogeneous collections (more than 4 distinct element types) report
   unknown elements (`array<array-key, mixed>`, persisted as such) instead of silently confirming a refined type
-  or narrowing back to one on a later homogeneous render.
+  or narrowing back to one on a later homogeneous render. Compatible written array shapes are preserved instead of
+  being widened to generic arrays, and callable members in collection unions keep the correct precedence.
 - Shared and global variables are documented in managed headers only when the template source references them
   (PHP-tokenizer detection), and stale annotations are pruned when a template stops using them. Explicit render
   data and `$v` are always documented.
@@ -31,6 +32,15 @@
   references made by global templates remain global, and nested `render()` calls start a fresh resolution context.
   Missing relative templates no longer fall back to a same-named global template. An unqualified `layout:` argument
   passed to `render()` is caller input and remains global.
+- Dev dependency: Mago `^1.65`.
+
+### Docs
+
+- Composer archives ship `docs/` again, so the distributed package carries the usage documentation it references.
+- The includes-and-loops guide compares inline loops, list partials and item partials, explains how OPcache affects
+  native template rendering, and links the repeatable `bench/render.php` benchmark available in source checkouts.
+- The namespace guide documents the migration path for templates that relied on the former global fallback, and the
+  PHPDoc guide links the optional `lekoala/kaly-mago` analyzer integration.
 
 ## 0.7.0
 
