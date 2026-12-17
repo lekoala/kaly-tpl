@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The engine now caches each template's namespace alongside its resolved file path, avoiding repeated
+  parsing of template names when rendering the same partial in a loop.
+
 ## 0.8.0
 
 ### Added

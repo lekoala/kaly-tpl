@@ -273,14 +273,14 @@ final class ViewEngine
         bool $allowLayout,
         ?ValueFormatter $formatter = null,
     ): Html {
-        $file = $this->resolve($template);
+        [$file, $namespace] = $this->resolve($template);
         $runtime = new TemplateRuntime(
             $this,
             $context,
             $this->escaper,
             $formatter ?? $this->formatter,
             $allowLayout,
-            $this->locator->namespaceOf($template),
+            $namespace,
         );
 
         /** @param array<string, mixed> $__kalyData */
@@ -445,7 +445,8 @@ final class ViewEngine
         }
     }
 
-    private function resolve(string $template): string
+    /** @return array{string, string} */
+    private function resolve(string $template): array
     {
         // Debug mode always hits the filesystem, so templates can move during development.
         return $this->locator->resolve($template, fresh: $this->debug);

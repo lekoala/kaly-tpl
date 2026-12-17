@@ -30,6 +30,19 @@ final class RelativeTemplateNamespaceTest extends TestCase
         $this->assertSame('blog-layoutblog-header[blog-index:blog-post:blog-header]', $html);
     }
 
+    public function testOptionalLookupPreservesTheNamespaceForSubsequentRenders(): void
+    {
+        $engine = $this->engine(['header.phtml' => 'app-header'], [
+            'index.phtml' => "<?= \$v->inc('header') ?>",
+            'header.phtml' => 'blog-header',
+        ]);
+
+        $file = $engine->resolveIfExists('blog::index');
+        $this->assertNotNull($file);
+        $this->assertSame('blog-header', (string) $engine->render('blog::index'));
+        $this->assertSame($file, $engine->resolveIfExists('blog::index'));
+    }
+
     public function testEachTemplatesResolveInTheCallingTemplateNamespace(): void
     {
         $engine = $this->engine([

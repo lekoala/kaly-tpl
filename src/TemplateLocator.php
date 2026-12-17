@@ -18,7 +18,7 @@ final class TemplateLocator
     /** @var array<string, list<string>> */
     private array $paths = [];
 
-    /** @var array<string, string> */
+    /** @var array<string, array{string, string}> */
     private array $resolved = [];
 
     private string $extension;
@@ -91,9 +91,11 @@ final class TemplateLocator
     }
 
     /**
+     * @return array{string, string} Resolved file and namespace for relative references.
+     *
      * @param bool $fresh bypass the cache, so templates can move during development.
      */
-    public function resolve(string $template, bool $fresh = false): string
+    public function resolve(string $template, bool $fresh = false): array
     {
         if (!$fresh && array_key_exists($template, $this->resolved)) {
             return $this->resolved[$template];
@@ -109,22 +111,23 @@ final class TemplateLocator
     public function find(string $template, bool $fresh = false): ?string
     {
         if (!$fresh && array_key_exists($template, $this->resolved)) {
-            return $this->resolved[$template];
+            return $this->resolved[$template][0];
         }
 
-        $file = $this->findFile($template)[0];
-        if ($file !== null && !$fresh) {
-            $this->resolved[$template] = $file;
+        $resolved = $this->findFile($template)[0];
+        if ($resolved !== null && !$fresh) {
+            $this->resolved[$template] = $resolved;
         }
 
-        return $file;
+        return $resolved[0] ?? null;
     }
 
-    private function resolveFile(string $template): string
+    /** @return array{string, string} */
+    private function resolveFile(string $template): array
     {
-        [$file, $files] = $this->findFile($template);
-        if ($file !== null) {
-            return $file;
+        [$resolved, $files] = $this->findFile($template);
+        if ($resolved !== null) {
+            return $resolved;
         }
 
         if (count($files) === 1) {
@@ -138,7 +141,7 @@ final class TemplateLocator
         ));
     }
 
-    /** @return array{?string, list<string>} resolved file, then every candidate path */
+    /** @return array{array{string, string}|null, list<string>} file and namespace, then every candidate path */
     private function findFile(string $template): array
     {
         [$namespace, $name] = self::splitName($template);
@@ -175,7 +178,7 @@ final class TemplateLocator
                 continue;
             }
 
-            return [$real, $files];
+            return [[$real, $namespace], $files];
         }
 
         return [null, $files];
@@ -198,14 +201,6 @@ final class TemplateLocator
         }
 
         return $roots;
-    }
-
-    /**
-     * The namespace carried by a template name, or the empty string for the global namespace.
-     */
-    public function namespaceOf(string $template): string
-    {
-        return self::splitName($template)[0];
     }
 
     /**
