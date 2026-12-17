@@ -60,7 +60,7 @@ final class ViewEngine
      * This is the only switch needed: enabling it is an explicit opt-in to rewriting
      * template sources, so it does not silently depend on `debug()`. Debug mode
      * alone does not identify a writable local development environment (and is not
-     * required here); keep it for fresh template resolution and error detail.
+     * required here); keep it for fresh template resolution.
      *
      * By default only templates under this engine's registered paths are rewritten,
      * and registered paths inside a `vendor/` directory are excluded so vendor

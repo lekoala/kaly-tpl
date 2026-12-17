@@ -17,8 +17,8 @@ Templates are plain `.phtml` files. Every template receives a reserved `$v` vari
 
 `$v` and the internal `__kaly*` prefix are reserved and cannot be supplied through render data or globals.
 
-Includes are isolated: a partial receives only its explicit data, configured globals and `$v`. It does not inherit
-arbitrary local variables from the parent template.
+Includes are isolated: a partial receives only its explicit data, configured globals, the render `sharedData` and `$v`.
+It does not inherit arbitrary local variables from the parent template.
 
 ## Engine configuration
 

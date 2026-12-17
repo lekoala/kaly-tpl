@@ -116,6 +116,31 @@ final class DocblockTypeMergerTest extends TestCase
             'string[]|array<string, string>',
         ];
         yield 'T[] covers a list observation' => ['string[]', 'list<string>', 'string[]'];
+        yield 'a compatible string-keyed shape covers a string-keyed array' => [
+            'array{title: string}',
+            'array<string, string>',
+            'array{title: string}',
+        ];
+        yield 'a nested compatible shape covers a nested array observation' => [
+            'array{author: array{name: string}}',
+            'array<string, array<string, string>>',
+            'array{author: array{name: string}}',
+        ];
+        yield 'an incompatible shape value still widens' => [
+            'array{title: int}',
+            'array<string, string>',
+            'array{title: int}|array<string, string>',
+        ];
+        yield 'a keyed list shape covers a list observation' => [
+            'array{0: string, 1?: string}',
+            'list<string>',
+            'array{0: string, 1?: string}',
+        ];
+        yield 'a string-keyed shape does not cover a list observation' => [
+            'array{title: string}',
+            'list<string>',
+            'array{title: string}|list<string>',
+        ];
         yield 'unknown elements widen a refined list and persist' => [
             'list<\\stdClass>',
             'array<array-key, mixed>',

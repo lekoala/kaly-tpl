@@ -61,7 +61,7 @@ final readonly class CollectionDocblockType
             }
         }
 
-        $elementType = implode('|', array_keys($elementTypes));
+        $elementType = CallableDocblockType::formatMembers(array_keys($elementTypes));
 
         if ($isList) {
             return sprintf('list<%s>', $elementType);

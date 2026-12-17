@@ -45,6 +45,21 @@ namespace of the template that called it. An unqualified `layout:` argument pass
 `render()` is caller input rather than a template reference, so it remains in the global
 namespace; write `@blog/layout` there when that is the intended layout.
 
+Because an unqualified reference inside `@blog/...` now belongs to `@blog`, migration of a
+reference to an application-wide template needs an explicit namespace. When the global views
+directory has no namespace of its own yet, register the same root under one and use it at the
+call site:
+
+```php
+$view->addPath('app', __DIR__ . '/views');
+```
+
+```php
+<?= $v->inc('@app/partials/header') ?>
+```
+
+This keeps the choice visible in the template instead of relying on the previous global fallback.
+
 ## Ordered paths and package overrides
 
 `addPath()` keeps its replacement semantics: calling it again replaces every path already registered for the namespace.

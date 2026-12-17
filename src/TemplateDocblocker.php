@@ -14,7 +14,8 @@ namespace Kaly\Tpl;
  * Source modification can be restricted to explicit template roots: when allowed
  * roots are given, files outside them are never written. Read-only files and failed
  * writes are reported by returning false instead of throwing, so a docblock refresh
- * never breaks an otherwise valid render.
+ * never breaks an otherwise valid render. Expected filesystem warnings are suppressed
+ * locally instead of leaking into the response.
  *
  * Ownership inside a managed block belongs to the generator. Hand edits are
  * preserved where the merger recognizes them — a more precise written type, a
@@ -71,18 +72,26 @@ final readonly class TemplateDocblocker
      */
     public function update(string $file, array $data, array $conditionalNames = []): bool
     {
+        // Root checks and replacement must use the same resolved file: replacing an
+        // unresolved symlink would otherwise substitute the link while leaving the
+        // permitted target untouched.
+        $resolvedFile = self::withoutFilesystemWarnings(static fn(): string|false => realpath($file));
+        if (is_string($resolvedFile)) {
+            $file = $resolvedFile;
+        }
+
         if (!$this->isAllowed($file) || !is_readable($file) || !is_writable($file) || !is_writable(dirname($file))) {
             return false;
         }
 
         try {
-            $contents = file_get_contents($file);
+            $contents = self::withoutFilesystemWarnings(static fn(): string|false => file_get_contents($file));
         } catch (\ErrorException) {
             // An application error handler may convert the read warning into an
             // exception; an unreadable template is an expected I/O failure here.
             return false;
         }
-        if ($contents === false) {
+        if (!is_string($contents)) {
             return false;
         }
 
@@ -100,9 +109,10 @@ final readonly class TemplateDocblocker
 
     /**
      * Replace the template without exposing a partially written file: write a
-     * temporary file in the same directory, preserve the original permissions,
-     * check the destination has not been modified since it was read, then rename
-     * over it — atomic on POSIX and on Windows.
+     * temporary file in the same directory, preserve the original permission bits,
+     * owner and group where the platform exposes them (abandoning the rewrite when
+     * they cannot be preserved), check the destination has not been modified since
+     * it was read, then rename over it — atomic on POSIX and on Windows.
      *
      * Concurrent-modification detection is best effort, not a transaction: the
      * check and the rename are not atomic together, so an edit landing exactly
@@ -112,38 +122,56 @@ final readonly class TemplateDocblocker
      * (e.g. a developer edit) belongs to the developer. Any failure before the
      * rename removes the temporary file and leaves the template untouched.
      *
-     * Expected I/O failures also arrive as `\ErrorException` when an application
-     * error handler converts warnings to exceptions; only those are caught here,
-     * scoped to the filesystem calls, so programming errors still surface.
+     * Expected I/O warnings are suppressed locally and checked through filesystem
+     * return values; programming errors are not warnings and still surface.
      */
     private function writeAtomically(string $file, string $original, string $newContents): bool
     {
         $temp = null;
 
         try {
-            $temp = tempnam(dirname($file), '.kaly-tpl-');
+            $temp = self::withoutFilesystemWarnings(static fn(): string|false => tempnam(dirname($file), '.kaly-tpl-'));
             // tempnam() may fall back to the system temporary directory; a
             // cross-directory rename would not be atomic, so refuse it.
-            if ($temp === false || realpath(dirname($temp)) !== realpath(dirname($file))) {
+            if (!is_string($temp)) {
                 return false;
             }
 
-            if (file_put_contents($temp, $newContents, LOCK_EX) !== strlen($newContents)) {
+            $tempDir = self::withoutFilesystemWarnings(static fn(): string|false => realpath(dirname($temp)));
+            $fileDir = self::withoutFilesystemWarnings(static fn(): string|false => realpath(dirname($file)));
+            if ($tempDir === false || $tempDir !== $fileDir) {
                 return false;
             }
 
-            $perms = fileperms($file);
-            if ($perms !== false) {
-                chmod($temp, $perms & 0o777);
+            $written = self::withoutFilesystemWarnings(
+                static fn(): int|false => file_put_contents($temp, $newContents, LOCK_EX),
+            );
+            if ($written !== strlen($newContents)) {
+                return false;
             }
 
-            if (file_get_contents($file) !== $original || !rename($temp, $file)) {
+            if (\PHP_OS_FAMILY !== 'Windows') {
+                if (!self::preserveOwnership($file, $temp)) {
+                    return false;
+                }
+
+                $perms = self::withoutFilesystemWarnings(static fn(): int|false => fileperms($file));
+                if (
+                    !is_int($perms)
+                    || !self::withoutFilesystemWarnings(static fn(): bool => chmod($temp, $perms & 0o7777))
+                ) {
+                    return false;
+                }
+            }
+
+            $unchanged = self::withoutFilesystemWarnings(static fn(): bool => file_get_contents($file) === $original);
+            if (!$unchanged || !self::withoutFilesystemWarnings(static fn(): bool => rename($temp, $file))) {
                 return false;
             }
             $temp = null;
 
             if (function_exists('opcache_invalidate')) {
-                opcache_invalidate($file, true);
+                self::withoutFilesystemWarnings(static fn(): bool => opcache_invalidate($file, true));
             }
 
             return true;
@@ -151,12 +179,71 @@ final readonly class TemplateDocblocker
             return false;
         } finally {
             if (is_string($temp) && file_exists($temp)) {
-                try {
-                    unlink($temp);
-                } catch (\ErrorException) {
-                    // @mago-expect lint:no-empty-catch-clause -- best-effort temp cleanup; the refresh already failed.
-                }
+                self::withoutFilesystemWarnings(static fn(): bool => unlink($temp));
             }
+        }
+    }
+
+    /**
+     * Keep the replacement owned like the template it replaces. A rewrite that
+     * would transfer ownership or group to the rendering process can remove the
+     * developer's own write access, so it is skipped instead.
+     */
+    private static function preserveOwnership(string $file, string $temp): bool
+    {
+        $owner = self::withoutFilesystemWarnings(static fn(): int|false => fileowner($file));
+        $group = self::withoutFilesystemWarnings(static fn(): int|false => filegroup($file));
+        $tempOwner = self::withoutFilesystemWarnings(static fn(): int|false => fileowner($temp));
+        $tempGroup = self::withoutFilesystemWarnings(static fn(): int|false => filegroup($temp));
+
+        if (!is_int($owner) || !is_int($group) || !is_int($tempOwner) || !is_int($tempGroup)) {
+            return false;
+        }
+
+        if ($owner !== $tempOwner) {
+            if (
+                !function_exists('chown') || !self::withoutFilesystemWarnings(static fn(): bool => chown($temp, $owner))
+            ) {
+                return false;
+            }
+        }
+
+        if ($group !== $tempGroup) {
+            if (
+                !function_exists('chgrp') || !self::withoutFilesystemWarnings(static fn(): bool => chgrp($temp, $group))
+            ) {
+                return false;
+            }
+        }
+
+        clearstatcache(true, $temp);
+
+        return (
+            self::withoutFilesystemWarnings(static fn(): int|false => fileowner($temp)) === $owner
+            && self::withoutFilesystemWarnings(static fn(): int|false => filegroup($temp)) === $group
+        );
+    }
+
+    /**
+     * Expected filesystem failures must not leak warnings into the rendered
+     * response when the application uses PHP's default error handler. The
+     * operation's return value remains authoritative and programming errors
+     * (which are not warnings) still surface.
+     *
+     * @template T
+     * @param callable(): T $operation
+     * @return T
+     */
+    private static function withoutFilesystemWarnings(callable $operation): mixed
+    {
+        set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
+            return true;
+        });
+
+        try {
+            return $operation();
+        } finally {
+            restore_error_handler();
         }
     }
 

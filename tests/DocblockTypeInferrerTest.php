@@ -79,6 +79,14 @@ final class DocblockTypeInferrerTest extends TestCase
         $this->assertSame('list<int|string>', $inferrer->infer([1, 'a', 2]));
     }
 
+    public function testCallableMembersStaySeparateInCollectionUnions(): void
+    {
+        $this->assertSame('list<(callable(): string)|int>', (new DocblockTypeInferrer())->infer([
+            static fn(): string => 'x',
+            1,
+        ]));
+    }
+
     public function testEmptyCollectionsCarryNoElementInformation(): void
     {
         $this->assertSame('array', (new DocblockTypeInferrer())->infer([]));

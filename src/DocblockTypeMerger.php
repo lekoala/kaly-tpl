@@ -15,6 +15,7 @@ namespace Kaly\Tpl;
  * generic threshold.
  *
  * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class DocblockTypeMerger
 {
@@ -110,6 +111,7 @@ final class DocblockTypeMerger
 
     /**
      * Split on a top-level separator only, so `array<string, int|string>` stays whole.
+     * Quoted string literals never open or close generic/shape nesting.
      *
      * @return list<string>
      */
@@ -118,8 +120,28 @@ final class DocblockTypeMerger
         $types = [];
         $current = '';
         $depth = 0;
+        $quote = null;
+        $escaped = false;
 
         foreach (str_split($type) as $char) {
+            if ($quote !== null) {
+                $current .= $char;
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($char === '\\') {
+                    $escaped = true;
+                } elseif ($char === $quote) {
+                    $quote = null;
+                }
+                continue;
+            }
+
+            if ($char === "'" || $char === '"') {
+                $quote = $char;
+                $current .= $char;
+                continue;
+            }
+
             if ($char === $separator && $depth === 0) {
                 $types[] = trim($current);
                 $current = '';
@@ -136,6 +158,110 @@ final class DocblockTypeMerger
         $types[] = trim($current);
 
         return array_values(array_filter($types, static fn(string $type): bool => $type !== ''));
+    }
+
+    /**
+     * Whether an array shape covers an inferred generic collection without erasing
+     * the shape. The parser is deliberately conservative: an unsupported shape is
+     * treated as incompatible instead of being guessed.
+     *
+     * @param array{0: string, 1: string} $inferredElement
+     */
+    private function shapeCoversCollection(string $shape, array $inferredElement): bool
+    {
+        if (!str_ends_with($shape, '}')) {
+            return false;
+        }
+
+        $inner = trim(substr($shape, strlen('array{'), -1));
+        if ($inner === '') {
+            return false;
+        }
+
+        [$inferredKey, $inferredValue] = $inferredElement;
+        $isListShape = true;
+        $nextListIndex = 0;
+        $optionalListPrefix = false;
+        $implicitIndex = 0;
+
+        foreach ($this->splitUnion($inner, ',') as $field) {
+            $parsed = $this->parseShapeField($field, $implicitIndex);
+            if ($parsed === null) {
+                return false;
+            }
+            if (!$parsed['keyed']) {
+                $implicitIndex++;
+            }
+
+            $keyCovers = match ($inferredKey) {
+                'array-key', 'mixed' => true,
+                'string' => $parsed['keyKind'] === 'string',
+                'int' => $parsed['keyKind'] === 'int',
+                default => true,
+            };
+            if (!$keyCovers || !$this->refines($parsed['type'], $inferredValue)) {
+                return false;
+            }
+
+            if ($parsed['keyKind'] !== 'int' || $parsed['keyIndex'] !== $nextListIndex) {
+                $isListShape = false;
+            } else {
+                if ($parsed['optional']) {
+                    $optionalListPrefix = true;
+                } elseif ($optionalListPrefix) {
+                    // A required key after an optional one can leave a hole in the sequence.
+                    $isListShape = false;
+                }
+                $nextListIndex++;
+            }
+        }
+
+        return $inferredKey !== 'list' || $isListShape;
+    }
+
+    /**
+     * @return array{keyed: bool, keyKind: 'int'|'string', keyIndex: int|null, optional: bool, type: string}|null
+     */
+    private function parseShapeField(string $field, int $implicitIndex): ?array
+    {
+        $field = trim($field);
+        if ($field === '') {
+            return null;
+        }
+
+        $keyed =
+            preg_match("#^((?:'[^']*'|\"[^\"]*\")|-?\\d+|[A-Za-z_][A-Za-z0-9_]*)(\\?)?\\s*:\\s*#", $field, $match)
+            === 1;
+
+        $keyKind = 'int';
+        $keyIndex = $implicitIndex;
+        $optional = false;
+        $type = $field;
+
+        if ($keyed) {
+            $optional = ($match[2] ?? '') === '?';
+            $type = trim(substr($field, strlen($match[0])));
+            $token = $match[1];
+
+            if (preg_match('/^-?\d+$/', $token) === 1) {
+                $keyIndex = (int) $token;
+            } else {
+                $keyKind = 'string';
+                $keyIndex = null;
+            }
+        }
+
+        if ($type === '') {
+            return null;
+        }
+
+        return [
+            'keyed' => $keyed,
+            'keyKind' => $keyKind,
+            'keyIndex' => $keyIndex,
+            'optional' => $optional,
+            'type' => $type,
+        ];
     }
 
     /**
@@ -211,6 +337,10 @@ final class DocblockTypeMerger
         // keys cover everything.
         $writtenElement = CollectionDocblockType::elementType($written);
         $inferredElement = CollectionDocblockType::elementType($inferred);
+        if (str_starts_with($written, 'array{') && $inferredElement !== null) {
+            return $this->shapeCoversCollection($written, $inferredElement);
+        }
+
         if ($writtenElement !== null && $inferredElement !== null) {
             [$writtenKey, $writtenValue] = $writtenElement;
             [$inferredKey, $inferredValue] = $inferredElement;

@@ -9,10 +9,10 @@ $view->autoDocblock();
 
 `autoDocblock()` is the only switch needed. Enabling managed docblocks is an explicit opt-in to rewriting template
 sources, so it deliberately does **not** also require `debug()`: the two settings answer different questions
-(fresh template resolution and error detail vs. writing generated headers), and requiring both made
-`autoDocblock()` fail silently. Conversely, `debug()` alone enables nothing here — debug mode does not by itself
-mean "this process may rewrite source files". Disable generation with `autoDocblock(false)` or `docblocks(null)`;
-keep `debug()` for template freshness.
+(fresh template resolution vs. writing generated headers), and requiring both made `autoDocblock()` fail silently.
+Conversely, `debug()` alone enables nothing here — debug mode does not by itself mean "this process may rewrite
+source files". Disable generation with `autoDocblock(false)` or `docblocks(null)`; keep `debug()` for template
+freshness.
 
 Only templates under roots the engine may write are ever touched:
 
@@ -26,11 +26,12 @@ Only templates under roots the engine may write are ever touched:
   Explicit roots follow the same longest-match, resolved-file rule: a broad root still excludes its `vendor/`
   subtrees, while a root pointing inside `vendor/` is an explicit choice and permits its own templates.
 - Read-only or unwritable files are skipped quietly: a docblock refresh never breaks an otherwise valid render.
-  Writes are atomic (temporary file in the same directory, renamed over the template, permissions preserved).
-  If the file was modified concurrently since it was read, the refresh is abandoned instead of overwriting the
-  concurrent edit — this check is best effort, not a transactional guarantee, and once the rename has happened
-  the file is never restored over, so later edits are always the developer's. When managed docblocks are
-  disabled, rendering does no docblock work at all.
+  Writes resolve symlinks first, then replace the target atomically (temporary file in the same directory, renamed
+  over it). Permission bits, owner and group are preserved where the platform exposes them; when they cannot be
+  preserved, the rewrite is skipped. If the file was modified concurrently since it was read, the refresh is
+  abandoned instead of overwriting the concurrent edit — this check is best effort, not a transactional guarantee.
+  Once the rename has happened the file is never restored over, so later edits are always the developer's.
+  When managed docblocks are disabled, rendering does no docblock work at all.
 
 Because the default roots come from the engine instance itself, an application that builds its own `ViewEngine`
 (the documented way to point it at a module `templates/` directory) gets the same behaviour as the default
@@ -54,8 +55,9 @@ Observed types are accumulated across renders, so a variable seen first as `null
 `null|\App\Domain\Appointment` instead of being frozen at `null`. Closures are reflected when possible and become
 callable signatures such as `callable(string, array=): string` rather than only `\Closure`.
 
-Written nullable types (`?string`), scalar supertypes (`scalar`, `numeric`, `array-key`), `object`, generics,
-parenthesized unions/intersections and callable signatures are preserved when they already cover a runtime observation.
+Written nullable types (`?string`), scalar supertypes (`scalar`, `numeric`, `array-key`), `object`, generics, array
+shapes, parenthesized unions/intersections and callable signatures are preserved when they already cover a runtime
+observation.
 Use fully qualified class names in managed blocks: the merger does not resolve template namespaces or `use` aliases, so
 `User` and `\App\Domain\User` remain distinct. Guessing from a short name could hide a genuinely different observed class.
 
@@ -101,14 +103,16 @@ refinements over broader observations:
 ## Observation is not a contract
 
 Managed PHPDocs describe observed template inputs; they cannot establish the complete contract of every future
-invocation. Three concepts stay distinct:
+invocation. These concepts stay distinct:
 
 - **Observed types accumulate.** A variable seen as `string` in one render and `null` in another becomes
   `string|null`; a variable seen once keeps that type even if a later render omits it.
 - **Absence is not nullability.** A variable that is absent from a render is not rewritten to `type|null`. If a
   layout parameter is optional, make the default explicit where it belongs — pass a default from the controller
   or layout data, or read it defensively in the template (`$title ?? 'Default'`). Reading an absent variable
-  without `??` still fails with a clear `Undefined variable` error; that error is intentional.
+  without `??` emits PHP's `Undefined variable` warning. Whether that warning interrupts rendering depends on the
+  application's error handler; PHP's default handler does not convert it to an exception, so it is not a validation
+  mechanism.
 - **No cross-render database.** Observations live only in the managed docblock itself. There is no observation
   store and no template schema to keep in sync.
 - **Analyzers cannot see absence either.** With `@var string $title` in the header, an analyzer may flag a
@@ -203,8 +207,8 @@ includes = [
 extensions = ["php", "phtml"]
 ```
 
-With that configuration, a docblock is sufficient for Mago 1.62: `Html`, `Stringable` and values returned by `$v` can be
-echoed without a `(string)` cast.
+With that configuration, a docblock is sufficient for Mago 1.62 and later: `Html`, `Stringable` and values returned by
+`$v` can be echoed without a `(string)` cast.
 
 For the optional escaped-output lint rule and a complete Mago worker configuration, use
 [`lekoala/kaly-mago`](https://github.com/lekoala/kaly-mago). It is a development-time analyzer integration, not a runtime
