@@ -88,7 +88,7 @@ layouts) should see.
 - [Templates and runtime](docs/templates.md) — `$v`, isolated scopes, reserved names, engine options.
 - [Escaping](docs/escaping.md) — `e`, `attr`, `url`, `json`, `attrs`, and how to compose them safely.
 - [Formatting](docs/formatting.md) — dates, numbers, money, and custom escaper/formatter strategies.
-- [Includes and loops](docs/includes-and-loops.md) — `inc()`, `each()`, loop metadata and recursion.
+- [Includes and loops](docs/includes-and-loops.md) — loop strategies, OPcache, metadata and recursion.
 - [Layouts, blocks and stacks](docs/layouts.md) — layout selection, passing data to layouts, captures.
 - [Namespaced paths](docs/namespaces.md) — multiple view roots and existence checks.
 - [Errors](docs/errors.md) — the template include chain exposed by `ViewException`.

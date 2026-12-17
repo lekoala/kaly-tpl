@@ -11,6 +11,16 @@ template's local variables. A partial cannot select a layout. Inside a namespace
 is relative to that template's namespace (see
 [Namespaced paths](namespaces.md#relative-references-inside-namespaced-templates)).
 
+## Choosing a loop
+
+| When | Use | Scope |
+| --- | --- | --- |
+| The markup belongs to the current template | Native `foreach` | Current template |
+| Several pages reuse the whole list | `inc()` with a `foreach` inside | One isolated scope per list |
+| Each row is an independent component or needs loop metadata | `each()` | One isolated scope per item |
+
+A `<li>` is not a component just because it is inside a loop.
+
 ## Inline loops
 
 Kaly Tpl is PHP. When the repeated markup belongs to the current template, use a native `foreach`:
@@ -23,12 +33,57 @@ Kaly Tpl is PHP. When the repeated markup belongs to the current template, use a
 </ul>
 ```
 
-Use `each()` when each item is naturally its own template, or when its loop metadata, recursion, empty-template handling,
-or generator lookahead is useful. A `<li>` is not a component just because it is inside a loop.
+## Reusable lists
+
+For a large list used on several pages, put the entire `<ul>` and `foreach` above in `items/list.phtml`.
+Each page can then render the list with one include.
+
+```php
+<?= $v->inc('items/list', ['items' => $items]) ?>
+```
+
+The list has its own scope and output buffer. All rows share that scope, so a local variable set in one
+iteration can carry over to the next. Use `each()` when you need an isolated template per row, loop metadata,
+recursion, empty-template handling or generator lookahead.
+
+## How OPcache affects rendering
+
+Kaly Tpl loads native PHP templates with `require`. [OPcache](https://www.php.net/manual/en/book.opcache.php)
+lets PHP reuse the compiled bytecode of a cached `.phtml` file. PHP still executes the template with the current
+data on every include. Escaping, formatting, scope isolation and output buffering still run each time.
+
+For example, consider 50 sections with 10 items each. With `each()`, the engine renders 500 item partials.
+Moving the loop into a list partial reduces that to 50 list renders. Both approaches still escape all 500 items.
+
+| Rendering strategy | OPcache off | OPcache on |
+| --- | ---: | ---: |
+| `each()` per section | 9.61 ms | 2.42 ms |
+| `foreach` with `inc()` per item | 9.43 ms | 2.24 ms |
+| One `inc()` per list, with `foreach` inside | 2.09 ms | 0.74 ms |
+| Inline `foreach` in the section | 1.31 ms | 0.56 ms |
+
+These are median warm page renders from one PHP 8.6 CLI run on macOS arm64, with identical HTML across
+variants. Run `bench/render.php` from a source checkout to repeat the measurement. It covers composition
+and escaping. Database queries, translations and expensive formatters can change the relative gains.
+
+**Check OPcache in the environment that serves the page.** PHP-FPM and CLI can load different configurations.
+[CLI has its own switch](https://www.php.net/manual/en/opcache.configuration.php#ini.opcache.enable-cli),
+`opcache.enable_cli`, which defaults to off. A CLI timing alone tells you little about a web request.
+
+After rendering a page, set `$absoluteTemplatePath` to the full path of a template it used and check
+[OPcache status](https://www.php.net/manual/en/function.opcache-get-status.php) in the same process.
+
+```php
+$active = function_exists('opcache_get_status') && (opcache_get_status(false)['opcache_enabled'] ?? false);
+$cached = $active && opcache_is_script_cached($absoluteTemplatePath);
+```
+
+The first check reports whether the in-memory cache is active. The second checks a specific template
+using its absolute path. A newly written file may take a few seconds to enter the cache.
 
 ## Loops
 
-`each()` is the loop equivalent. The item template receives the configured item variable, `key`, and a `Loop` object:
+With `each()`, the item template receives the configured item variable, `key`, and a `Loop` object.
 
 ```php
 <?= $v->each($appointments, 'appointments/card', as: 'appointment') ?>

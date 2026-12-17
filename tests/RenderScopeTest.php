@@ -6,11 +6,62 @@ namespace Kaly\Tpl\Tests;
 
 use Kaly\Tpl\ViewEngine;
 use Kaly\Tpl\ViewException;
+use Kaly\Tpl\ViewUsageException;
 use PHPUnit\Framework\TestCase;
 
 final class RenderScopeTest extends TestCase
 {
     use TemporaryViews;
+
+    public function testRepeatedNamesUseCurrentValues(): void
+    {
+        $view = new ViewEngine($this->views([
+            'index.phtml' => '<?= $v->each($labels, "label") ?>',
+            'label.phtml' => '[<?= $v->e($item) ?>]',
+        ]));
+
+        $this->assertSame('[a][b]', (string) $view->render('index', ['labels' => ['a', 'b']]));
+        $this->assertSame('[c][d]', (string) $view->render('index', ['labels' => ['c', 'd']]));
+    }
+
+    public function testAlreadyValidatedNamesStillConflictWithSharedData(): void
+    {
+        $view = new ViewEngine($this->views(['index.phtml' => '<?= $v->e($label) ?>']));
+        $this->assertSame('local', (string) $view->render('index', ['label' => 'local']));
+
+        $this->expectException(ViewUsageException::class);
+        $this->expectExceptionMessage('Template data conflicts with shared render data: "label"');
+        $view->render('index', ['label' => 'local'], sharedData: ['label' => 'shared']);
+    }
+
+    public function testValidNamesStillWorkAfterInvalidInput(): void
+    {
+        $view = new ViewEngine($this->views(['index.phtml' => '<?= $v->e($label) ?>']));
+        $this->assertSame('first', (string) $view->render('index', ['label' => 'first']));
+
+        try {
+            $view->render('index', ['bad-name' => 'invalid']);
+            $this->fail('Invalid variable accepted.');
+        } catch (ViewUsageException $exception) {
+            $this->assertStringContainsString('Invalid template variable name', $exception->getMessage());
+        }
+
+        $this->assertSame('second', (string) $view->render('index', ['label' => 'second']));
+    }
+
+    public function testFailedNameValidationIsNeverReused(): void
+    {
+        $view = new ViewEngine($this->views(['index.phtml' => 'ok']));
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                $view->render('index', sharedData: ['label' => 'ok', 'v' => $attempt]);
+                $this->fail('Reserved variable accepted.');
+            } catch (\InvalidArgumentException $exception) {
+                $this->assertStringContainsString('reserved by the view engine', $exception->getMessage());
+            }
+        }
+    }
 
     public function testSharedDataReachesRootIncludeLayoutAndEach(): void
     {
