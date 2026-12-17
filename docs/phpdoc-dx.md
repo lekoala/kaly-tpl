@@ -62,10 +62,13 @@ Use fully qualified class names in managed blocks: the merger does not resolve t
 `User` and `\App\Domain\User` remain distinct. Guessing from a short name could hide a genuinely different observed class.
 
 Runtime inference is intentionally a bootstrap, not a schema. Common homogeneous collections are inferred from
-*every* inspected element — never from the first element alone:
+*every* inspected element — never from the first element alone. Small string-keyed arrays are usually records in
+template data, so up to 8 fields with identifier-like keys keep their exact keys in a one-level shape; larger
+arrays, numeric/mixed keys and non-identifier keys fall back to the generic collection forms:
 
 ```php
 /** @var list<\App\Domain\Post> $posts */
+/** @var array{title: string, count: int, active: bool} $card */
 /** @var array<string, \App\Domain\Post> $postsBySlug */
 /** @var list<string> $tags */
 ```
@@ -88,13 +91,18 @@ A list is not an arbitrary integer-keyed array in the merger either: `list<T>` d
 `array<int, T>`, while a written `int` key (including `T[]`) does cover a sequential list observation. Nested
 collections stay shallow (`list<array>`).
 
-Refine shapes manually in the managed block when the shape matters, and later synchronization passes keep those
-refinements over broader observations:
+Refine shapes manually in the managed block when the shape matters. Shape comparison stays deliberately small:
+keys, optionality and field types are compared, while unsupported shape syntax is treated as incompatible instead
+of guessed. A required written key must be observed, optional keys may be absent, and a closed shape is not
+confirmed when extra keys are observed; end the shape with `...` when additional keys are explicitly allowed.
+Generic collection observations cannot confirm a shape because their keys have already been erased, while a written
+generic such as `array<string, int|string>` still covers a fully observed compatible shape:
 
 ```php
 /**
  * @kaly-template
  * @var \Kaly\Tpl\HtmlView $v
+ * @var array{patient: string, startsAt: \DateTimeInterface, ...} $appointment
  * @var iterable<string, array{patient: string, startsAt: \DateTimeInterface}> $appointments
  * @var callable(string, array<string,mixed>=): string $url
  */

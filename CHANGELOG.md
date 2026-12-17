@@ -13,11 +13,12 @@
   permission bits, owner and group where the platform exposes them. A template modified concurrently since it was
   read is left alone (best effort, not transactional), and a successful rename is never rolled back over later edits.
 - Collection inference for managed docblocks: homogeneous lists and associative arrays are inferred as
-  `list<T>`, `array<string, T>` or `array<int, T>` from every element. Empty arrays carry no information and
-  never erase refined types, while heterogeneous collections (more than 4 distinct element types) report
-  unknown elements (`array<array-key, mixed>`, persisted as such) instead of silently confirming a refined type
-  or narrowing back to one on a later homogeneous render. Compatible written array shapes are preserved instead of
-  being widened to generic arrays, and callable members in collection unions keep the correct precedence.
+  `list<T>`, `array<string, T>` or `array<int, T>` from every element, while small string-keyed records keep
+  their exact keys in one-level array shapes. Empty arrays carry no information and never erase refined types,
+  while heterogeneous collections (more than 4 distinct element types) report unknown elements
+  (`array<array-key, mixed>`, persisted as such) instead of silently confirming a refined type or narrowing back
+  to one on a later homogeneous render. Written array shapes are compared on keys, optionality and field types —
+  not merely on a union of all field values — and callable members in collection unions keep the correct precedence.
 - Shared and global variables are documented in managed headers only when the template source references them
   (PHP-tokenizer detection), and stale annotations are pruned when a template stops using them. Explicit render
   data and `$v` are always documented.

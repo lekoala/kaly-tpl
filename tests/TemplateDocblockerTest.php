@@ -209,6 +209,34 @@ final class TemplateDocblockerTest extends TestCase
         $this->assertStringContainsString(" * @var array<string, int|string> \$counts\n", $contents);
     }
 
+    public function testAMultiFieldShapeIsPreservedWhenObservedKeysAndValuesMatch(): void
+    {
+        $file = $this->managed(' * @var array{title: string, count: int, active: bool} $card');
+
+        TemplateDocblocker::syncManaged()->update($file, [
+            'card' => ['title' => 'Hello', 'count' => 3, 'active' => true],
+        ]);
+
+        $this->assertStringContainsString(
+            " * @var array{title: string, count: int, active: bool} \$card\n",
+            (string) file_get_contents($file),
+        );
+    }
+
+    public function testAShapeIsNotConfirmedWhenObservedKeysDoNotMatch(): void
+    {
+        $file = $this->managed(' * @var array{title: string} $card');
+
+        TemplateDocblocker::syncManaged()->update($file, [
+            'card' => ['name' => 'Hello'],
+        ]);
+
+        $this->assertStringContainsString(
+            " * @var array{title: string}|array{name: string} \$card\n",
+            (string) file_get_contents($file),
+        );
+    }
+
     public function testConditionalVariablesAreDocumentedOnlyWhenReferenced(): void
     {
         $used = $this->views(['index.phtml' => '<?= $csrfToken ?>']) . '/index.phtml';

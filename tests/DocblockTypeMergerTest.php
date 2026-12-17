@@ -116,25 +116,60 @@ final class DocblockTypeMergerTest extends TestCase
             'string[]|array<string, string>',
         ];
         yield 'T[] covers a list observation' => ['string[]', 'list<string>', 'string[]'];
-        yield 'a compatible string-keyed shape covers a string-keyed array' => [
+        yield 'a multi-field shape covers the same observed shape' => [
+            'array{title: string, count: int, active: bool}',
+            'array{title: string, count: int, active: bool}',
+            'array{title: string, count: int, active: bool}',
+        ];
+        yield 'a shape cannot be confirmed by a generic string-keyed array' => [
             'array{title: string}',
             'array<string, string>',
-            'array{title: string}',
+            'array{title: string}|array<string, string>',
         ];
-        yield 'a nested compatible shape covers a nested array observation' => [
+        yield 'a shape with different observed keys still widens' => [
+            'array{title: string}',
+            'array{name: string}',
+            'array{title: string}|array{name: string}',
+        ];
+        yield 'an extra observed key invalidates a closed shape' => [
+            'array{title: string}',
+            'array{title: string, count: int}',
+            'array{title: string}|array{title: string, count: int}',
+        ];
+        yield 'an open shape accepts extra observed keys' => [
+            'array{title: string, ...}',
+            'array{title: string, count: int}',
+            'array{title: string, ...}',
+        ];
+        yield 'an optional shape key may be absent' => [
+            'array{title: string, count?: int}',
+            'array{title: string}',
+            'array{title: string, count?: int}',
+        ];
+        yield 'a required shape key must be observed' => [
+            'array{title: string, count: int}',
+            'array{title: string}',
+            'array{title: string, count: int}|array{title: string}',
+        ];
+        yield 'a widened shape field covers the observed field' => [
+            'array{title: string, count: int|string}',
+            'array{title: string, count: int}',
+            'array{title: string, count: int|string}',
+        ];
+        yield 'a nested compatible shape covers a shallow nested array observation' => [
             'array{author: array{name: string}}',
-            'array<string, array<string, string>>',
+            'array{author: array}',
             'array{author: array{name: string}}',
         ];
         yield 'an incompatible shape value still widens' => [
             'array{title: int}',
-            'array<string, string>',
-            'array{title: int}|array<string, string>',
+            'array{title: string}',
+            'array{title: int}|array{title: string}',
         ];
-        yield 'a keyed list shape covers a list observation' => [
+        yield 'a keyed list shape cannot be confirmed by generic list inference' => [
             'array{0: string, 1?: string}',
             'list<string>',
-            'array{0: string, 1?: string}',
+            'array{0: string, 1?: string}|list<string>',
         ];
         yield 'a string-keyed shape does not cover a list observation' => [
             'array{title: string}',
