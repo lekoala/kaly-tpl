@@ -1,0 +1,4 @@
+<?php $v->layout('layout') ?>
+<?php foreach ($sections as $section): ?>
+    <?= $v->inc($variant, ['section' => $section]) ?>
+<?php endforeach ?>
