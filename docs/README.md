@@ -10,4 +10,4 @@ Detailed usage lives here so the [README](../README.md) stays short.
 - [Namespaced paths](namespaces.md) — multiple view roots and existence checks.
 - [Errors](errors.md) — the template include chain exposed by `ViewException`.
 - [Template PHPDoc DX](phpdoc-dx.md) — development-time managed docblocks.
-- [Recipes](recipes.md) — typed application helpers, component/slot patterns, engine lifetime.
+- [Recipes](recipes.md) — typed application helpers, time-dependent conditions, component/slot patterns, engine lifetime.

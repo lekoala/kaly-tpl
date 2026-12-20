@@ -37,6 +37,41 @@ its helpers. Globals are shared by every template, so use them for services, not
 the URL policy and escapes the avatar URL for the quoted `src` attribute. A helper can insert the result of
 `$v->attrs([...])` directly into the opening tag, where those attributes are already escaped for that context.
 
+## Time-dependent conditions
+
+Comparing a value to the current time is a domain rule, not presentation: whether an invoice is overdue must not
+depend on the display timezone configured with `locale()` or on the wall clock of the machine rendering the page.
+Give the object (or its view model) an injected clock and let the template call the result:
+
+```php
+final class Invoice
+{
+    public function __construct(
+        private \DateTimeImmutable $dueAt,
+        private \Psr\Clock\ClockInterface $clock,
+    ) {}
+
+    public function isOverdue(): bool
+    {
+        return $this->dueAt < $this->clock->now();
+    }
+}
+```
+
+```php
+<?php if ($invoice->isOverdue()): ?>
+    <p class="badge badge-danger">Overdue</p>
+<?php endif; ?>
+```
+
+Tests inject a fixed PSR-20 clock, so the condition is deterministic without freezing system time. The same applies
+to filtering: compare orders against a clock-provided date before rendering and pass the resulting collection,
+instead of evaluating the current time inside the template.
+
+The template-facing API deliberately has no `now()` or `today()` helpers: templates only present the data they
+receive. For purely presentational needs (a form's default date, a "generated on" label), pass the prepared date as
+data or expose a small typed service as a global, as shown in [Typed application helpers](#typed-application-helpers).
+
 ## Components with captures
 
 `start()` / `end()` cover simple "slot" needs without a dedicated component API. Define a component template that reads a

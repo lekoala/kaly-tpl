@@ -99,7 +99,7 @@ layouts) should see.
 - [Errors](docs/errors.md) — the template include chain exposed by `ViewException`.
 - [Template PHPDoc DX](docs/phpdoc-dx.md) — development-time managed docblocks.
 - [Kaly Mago](https://github.com/lekoala/kaly-mago) — optional Mago setup and escaped-output lint for templates.
-- [Recipes](docs/recipes.md) — typed application helpers, component/slot patterns, engine lifetime.
+- [Recipes](docs/recipes.md) — typed application helpers, time-dependent conditions, component/slot patterns, engine lifetime.
 
 ## Development
 

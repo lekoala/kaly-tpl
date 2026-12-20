@@ -50,6 +50,9 @@ any string and would only fail, or silently fall back, at the first render.
 The default currency and each `money()` override must contain exactly three ASCII letters (case-insensitive).
 This checks the shape of an ISO 4217 code, not membership in a currency registry.
 
+The configured timezone only controls display. Decisions that compare a value to the current time belong to the domain
+object or view model, not to the template: see [Time-dependent conditions](recipes.md#time-dependent-conditions).
+
 `locale()` configures the engine default, shared by every render. `render()` can also take a formatter for the current
 render only:
 
